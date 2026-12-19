@@ -12,16 +12,21 @@ import (
 )
 
 func hideWindow(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000 | 0x00000200, HideWindow: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000, HideWindow: true}
 }
 
-// detachProcess gives the child its own process group and breaks it away from
-// the GUI's console so it keeps serving when the GUI window closes.
+// detachProcess gives the child its own process group so it survives the GUI,
+// while still suppressing any console window.
+//
+// NOTE: DETACHED_PROCESS (0x08) must NOT be combined with CREATE_NO_WINDOW
+// (0x08000000): Windows ignores CREATE_NO_WINDOW in that case and a
+// console-subsystem child (python.exe) allocates a visible console window.
 func detachProcess(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
-	cmd.SysProcAttr.CreationFlags |= 0x00000200 | 0x08000000 | 0x00000008 // CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW | DETACHED_PROCESS
+	// CREATE_NEW_PROCESS_GROUP (0x200) | CREATE_NO_WINDOW (0x08000000)
+	cmd.SysProcAttr.CreationFlags |= 0x00000200 | 0x08000000
 	cmd.SysProcAttr.HideWindow = true
 }
 

@@ -30,6 +30,12 @@ type Status struct {
 
 func venvPythonPath(root string) string {
 	if runtime.GOOS == "windows" {
+		// Prefer pythonw.exe: it is a GUI-subsystem binary and never allocates a
+		// console window even if a child process is launched detached.
+		pw := filepath.Join(root, ".venv", "Scripts", "pythonw.exe")
+		if _, err := os.Stat(pw); err == nil {
+			return pw
+		}
 		return filepath.Join(root, ".venv", "Scripts", "python.exe")
 	}
 	return filepath.Join(root, ".venv", "bin", "python")
