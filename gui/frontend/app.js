@@ -805,19 +805,39 @@ function showCloseDialog() {
 }
 
 
-/* ---------------- draggable splitters ---------------- */
-const splitState = { taskW: null, taskH: null, detailW: null, detailH: null };
-
+/* ---------------- draggable splitters (proportional / 等比) ---------------- */
 function _isColumn(parent) {
   return getComputedStyle(parent).flexDirection === "column";
 }
 
+// Apply a proportional split: prev gets `ratio` of the space, next gets the rest.
+// Both panes use flex-grow with flex-basis 0 so they scale proportionally when
+// the window (or parent) is resized.
+function applySplitRatio(prev, next, ratio) {
+  ratio = Math.min(0.95, Math.max(0.05, ratio));
+  prev.style.flex = ratio.toFixed(5) + " 1 0";
+  next.style.flex = (1 - ratio).toFixed(5) + " 1 0";
+  prev.style.width = ""; prev.style.height = "";
+  next.style.width = ""; next.style.height = "";
+  prev.style.maxHeight = "none"; next.style.maxHeight = "none";
+  prev.style.maxWidth = "none"; next.style.maxWidth = "none";
+  prev.dataset.splitRatio = String(ratio);
+}
+
+function clearSplitRatio(prev, next) {
+  prev.style.flex = ""; prev.style.width = ""; prev.style.height = "";
+  prev.style.maxHeight = ""; prev.style.maxWidth = "";
+  delete prev.dataset.splitRatio;
+  next.style.flex = ""; next.style.width = ""; next.style.height = "";
+  next.style.maxHeight = ""; next.style.maxWidth = "";
+}
+
 // Generic splitter: separates prev sibling and next sibling inside `parent`.
-// Horizontal parent (row) => horizontal drag adjusting prev width
-// Column parent => vertical drag adjusting prev height
+// Horizontal parent (row) => drag changes width ratio
+// Column parent => drag changes height ratio
 function initSplitter(splitter, parent, prev, next, opts) {
   if (!splitter || !parent || !prev || !next) return;
-  const MIN = 90;
+  const MIN_PX = 70;
   let dragging = false, startPos = 0, startSize = 0, startNextSize = 0, column = false;
 
   const onDown = (e) => {
@@ -835,7 +855,6 @@ function initSplitter(splitter, parent, prev, next, opts) {
     document.body.style.cursor = column ? "row-resize" : "col-resize";
     document.body.style.userSelect = "none";
     try { splitter.setPointerCapture(e.pointerId); } catch (_) {}
-    e.preventDefault();
   };
 
   const onMove = (e) => {
@@ -843,16 +862,13 @@ function initSplitter(splitter, parent, prev, next, opts) {
     const pos = column ? e.clientY : e.clientX;
     const delta = pos - startPos;
     const total = startSize + startNextSize;
-    const maxPrev = Math.max(MIN, total - MIN);
-    let newSize = Math.min(maxPrev, Math.max(MIN, startSize + delta));
-    if (column) {
-      prev.style.height = newSize + "px";
-      prev.style.flex = "0 0 auto";
-    } else {
-      prev.style.width = newSize + "px";
-      prev.style.flex = "0 0 auto";
-    }
-    if (opts && opts.onChange) opts.onChange(newSize);
+    if (total <= 0) return;
+    const minR = Math.min(0.45, MIN_PX / total);
+    const maxR = 1 - minR;
+    let ratio = (startSize + delta) / total;
+    ratio = Math.min(maxR, Math.max(minR, ratio));
+    applySplitRatio(prev, next, ratio);
+    if (opts && opts.onChange) opts.onChange(ratio);
   };
 
   const onUp = (e) => {
@@ -862,7 +878,6 @@ function initSplitter(splitter, parent, prev, next, opts) {
     document.body.style.cursor = "";
     document.body.style.userSelect = "";
     try { splitter.releasePointerCapture(e.pointerId); } catch (_) {}
-    if (opts && opts.onEnd) opts.onEnd();
   };
 
   splitter.addEventListener("pointerdown", onDown);
@@ -870,10 +885,9 @@ function initSplitter(splitter, parent, prev, next, opts) {
   splitter.addEventListener("pointerup", onUp);
   splitter.addEventListener("pointercancel", onUp);
 
-  // double-click: reset this splitter
+  // double-click: reset to default layout (clear inline flex)
   splitter.addEventListener("dblclick", () => {
-    prev.style.width = ""; prev.style.height = ""; prev.style.flex = "";
-    next.style.width = ""; next.style.height = ""; next.style.flex = "";
+    clearSplitRatio(prev, next);
     if (opts && opts.onReset) opts.onReset();
   });
 }
