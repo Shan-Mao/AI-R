@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI-R</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body data-theme="light">
+  <div id="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">R</div>
+        <div class="brand-text">
+          <div class="brand-title">AI-R</div>
+          <div class="brand-sub">R 工作区</div>
+        </div>
+      </div>
+      <nav class="nav" id="nav">
+        <button class="nav-item active" data-page="files"><span class="ico">📁</span>任务文件</button>
+        <button class="nav-item" data-page="run"><span class="ico">▶</span>运行 R</button>
+        <button class="nav-item" data-page="agent"><span class="ico">🔌</span>接入 Agent</button>
+        <button class="nav-item" data-page="settings"><span class="ico">⚙</span>设置</button>
+        <button class="nav-item" data-page="about"><span class="ico">ⓘ</span>关于与更新</button>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="root-box">
+          <div class="label">项目根目录</div>
+          <div class="root-path" id="rootPath">加载中…</div>
+        </div>
+        <button class="btn ghost small" id="btnChooseRoot">更换目录</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="page-title" id="pageTitle">任务文件</div>
+        <div class="topbar-actions">
+          <span class="version-pill" id="versionPill">v0.1.0</span>
+          <button class="icon-btn" id="btnTheme" title="切换主题">🌗</button>
+        </div>
+      </header>
+
+      <!-- FILES PAGE -->
+      <section class="page active" id="page-files">
+        <div class="files-layout">
+          <div class="task-list-pane">
+            <div class="pane-head">
+              <span>任务（working_place）</span>
+              <div class="pane-head-actions">
+                <button class="btn ghost small" id="btnNewTask" title="新建任务文件夹">＋ 新任务</button>
+                <button class="btn ghost small" id="btnRefreshTasks" title="刷新">⟳</button>
+              </div>
+            </div>
+            <div id="taskList" class="task-list"></div>
+          </div>
+          <div class="file-detail-pane">
+            <div class="pane-head">
+              <span id="taskTitle">选择一个任务</span>
+              <div class="pane-head-actions">
+                <button class="btn ghost small" id="btnTaskNewFolder" disabled>＋ 文件夹</button>
+                <button class="btn ghost small" id="btnTaskImport" disabled>导入文件</button>
+                <button class="btn ghost small" id="btnTaskReveal" disabled>打开位置</button>
+              </div>
+            </div>
+            <div class="file-detail-body">
+              <div class="file-table-wrap">
+                <table class="file-table" id="fileTable">
+                  <thead>
+                    <tr><th>名称</th><th>类型</th><th>大小</th><th>修改时间</th><th>操作</th></tr>
+                  </thead>
+                  <tbody id="fileTableBody"></tbody>
+                </table>
+              </div>
+              <div class="preview-pane" id="previewPane">
+                <div class="empty-hint">点击左侧文件以预览（图片 / 文本 / R 脚本 / CSV / Markdown）</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RUN PAGE -->
+      <section class="page" id="page-run">
+        <div class="card run-card">
+          <div class="card-title">运行 R 脚本</div>
+          <div class="form-row">
+            <label>脚本</label>
+            <select id="runScriptSelect"></select>
+            <button class="btn ghost small" id="runRefreshScripts">⟳ 刷新</button>
+          </div>
+          <div class="form-row">
+            <label>超时（秒）</label>
+            <input type="number" id="runTimeout" value="300" min="1" max="3600" />
+            <button class="btn primary" id="runBtn">▶ 运行</button>
+            <span class="muted" id="runScriptPath"></span>
+          </div>
+          <div id="runResult" class="run-result hidden">
+            <div class="run-summary" id="runSummary"></div>
+            <div class="run-section">
+              <div class="run-section-title">stdout</div>
+              <pre id="runStdout"></pre>
+            </div>
+            <div class="run-section">
+              <div class="run-section-title">stderr</div>
+              <pre id="runStderr"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- AGENT PAGE -->
+      <section class="page" id="page-agent">
+        <div class="card">
+          <div class="card-title">MCP 服务与接入配置</div>
+          <div class="form-row">
+            <label>传输方式</label>
+            <div class="segmented" id="transportSeg">
+              <button data-transport="stdio" class="active">stdio（本地客户端）</button>
+              <button data-transport="streamable-http">streamable-http（本地 HTTP）</button>
+            </div>
+          </div>
+          <div class="form-row" id="httpRow">
+            <label>端口</label>
+            <input type="number" id="mcpPort" value="8765" min="1" max="65535" />
+            <label>Token</label>
+            <input type="text" id="mcpToken" placeholder="自动生成" />
+            <button class="btn ghost small" id="btnGenToken">生成</button>
+          </div>
+          <div class="form-row">
+            <button class="btn primary" id="btnStartMCP">启动 MCP 服务</button>
+            <button class="btn ghost" id="btnStopMCP">停止</button>
+            <span class="status-dot" id="mcpStatusDot"></span>
+            <span id="mcpStatusText" class="muted">未启动</span>
+          </div>
+          <div class="card-block">
+            <div class="block-head">
+              <span>客户端配置（一键复制，粘贴到任意 MCP 客户端配置）</span>
+              <button class="btn small primary" id="btnCopyConfig">复制配置</button>
+            </div>
+            <pre id="clientConfig" class="code-box"></pre>
+          </div>
+          <div class="card-block">
+            <div class="block-head">
+              <span>给 Agent 的接入提示（粘贴到 agent 对话，一键复制）</span>
+              <button class="btn small primary" id="btnCopyPrompt">复制接入提示</button>
+            </div>
+            <pre id="agentPrompt" class="code-box"></pre>
+          </div>
+          <div class="card-block">
+            <div class="block-head"><span>MCP 服务日志</span></div>
+            <pre id="mcpLogs" class="code-box logs"></pre>
+          </div>
+        </div>
+
+        <div class="card warn-card" id="pythonCard">
+          <div class="card-title">Python 环境（仅 MCP 需要）</div>
+          <div id="pythonStatusText" class="muted"></div>
+          <div class="form-row">
+            <button class="btn primary" id="btnSetupVenv">一键创建 .venv 并安装依赖</button>
+            <button class="btn ghost" id="btnInstallPython">通过 winget 安装 Python</button>
+            <button class="btn ghost" id="btnOpenPython">打开 Python 下载页</button>
+            <button class="btn ghost small" id="btnDetectPython">重新检测</button>
+          </div>
+          <pre id="pythonLogs" class="code-box logs hidden"></pre>
+        </div>
+      </section>
+
+      <!-- SETTINGS PAGE -->
+      <section class="page" id="page-settings">
+        <div class="card">
+          <div class="card-title">外观</div>
+          <div class="form-row">
+            <label>主题</label>
+            <div class="segmented" id="themeSeg">
+              <button data-theme="light">浅色</button>
+              <button data-theme="dark">深色</button>
+              <button data-theme="system">跟随系统</button>
+            </div>
+          </div>
+          <div class="form-row">
+            <label>强调色</label>
+            <input type="color" id="accentColor" value="#2f6fed" />
+            <div class="swatches" id="swatches"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">路径</div>
+          <div class="form-row">
+            <label>Rscript 路径</label>
+            <input type="text" id="rscriptPath" placeholder="留空自动查找 PATH 中的 Rscript" />
+          </div>
+          <div class="form-row">
+            <label>Python 路径</label>
+            <input type="text" id="pythonPath" placeholder="留空自动查找（优先 .venv）" />
+          </div>
+          <div class="form-row">
+            <label>项目根目录</label>
+            <input type="text" id="projectRoot" readonly />
+            <button class="btn ghost small" id="btnSettingsChooseRoot">更换目录</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">更新源（预留）</div>
+          <div class="form-row">
+            <label>GitHub Owner</label>
+            <input type="text" id="updateOwner" placeholder="例如 your-name（自动更新后续接入）" />
+          </div>
+          <div class="form-row">
+            <label>仓库名</label>
+            <input type="text" id="updateRepo" placeholder="例如 AI-R" />
+          </div>
+        </div>
+        <div class="form-row save-row">
+          <button class="btn primary" id="btnSaveSettings">保存设置</button>
+          <span class="muted" id="saveHint"></span>
+        </div>
+      </section>
+
+      <!-- ABOUT PAGE -->
+      <section class="page" id="page-about">
+        <div class="card">
+          <div class="card-title">关于 AI-R</div>
+          <p class="about-text">
+            AI-R 是一个用 R 脚本处理数据/文本文件的本地工作区。本桌面软件提供任务文件浏览与管理、运行 R 脚本、外观主题设置与 Agent 接入配置；
+            开发者可直接使用 core/ 下的 MCP 服务与命令行工具接入任意 agent。
+          </p>
+          <div class="kv"><span>版本</span><b id="aboutVersion">0.1.0</b></div>
+          <div class="kv"><span>项目根目录</span><b id="aboutRoot">-</b></div>
+          <div class="form-row">
+            <button class="btn primary" id="btnCheckUpdate">检查更新</button>
+            <span class="muted" id="updateStatus"></span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal + toast -->
+  <div class="modal-mask hidden" id="modalMask">
+    <div class="modal">
+      <div class="modal-title" id="modalTitle"></div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-actions" id="modalActions"></div>
+    </div>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

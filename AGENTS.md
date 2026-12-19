@@ -10,13 +10,15 @@
 运行 R 一律通过以下任一入口（等价于 `Rscript <脚本路径>`，且都以项目根目录为工作目录）：
 
 - MCP 工具 `run_r(script_path, timeout=300)`（推荐；任何支持 MCP 的 agent 均可接入）
-- 命令行：`python r_runner.py <脚本路径> [--timeout 秒]`
+- 命令行：`python core/r_runner.py <脚本路径> [--timeout 秒]`
 
 ## 目录结构约定
 
 | 目录 | 用途 |
 |---|---|
 | 项目根目录（`AI_R_HOME`，含本文件） | 只放**待分派的原始文件**以及运行环境、约定文件 |
+| `core/` | 开发者功能层：MCP 服务 `core/mcp_server.py`、R 执行 `core/r_runner.py`、依赖与客户端配置模板、自检 |
+| `gui/` | 傻瓜式桌面软件（Wails，Go + 前端）：文件浏览、运行 R、主题、Agent 接入配置与更新入口；不依赖 Python（仅 MCP 需要） |
 | `working_place/`（工作区） | 所有被处理文件的正式归档区：**一个任务 = 一个子文件夹**，源文件 + R 脚本 + 全部产出集中存放 |
 | `working_place/<文件主名>/` | 单个任务的归档区 |
 
@@ -39,7 +41,7 @@
 
 **R4 路径只依赖项目根（可移植，新任务必须遵守）**
 - 新任务的 R 脚本**禁止写死绝对路径**（例如 `c:/E/AI-R/...`）。
-- 脚本工作目录固定为项目根目录（`run_r` 与 `r_runner.py` 都强制如此），因此可直接写相对路径，或在 R 中拼接项目根：
+- 脚本工作目录固定为项目根目录（`run_r` 与 `core/r_runner.py` 都强制如此），因此可直接写相对路径，或在 R 中拼接项目根：
 
   ```r
   root   <- Sys.getenv("AI_R_HOME")                       # 项目根，服务已导出
@@ -56,7 +58,7 @@
 2. 若 X 不在 `working_place/` 内：按 R1 在 `working_place/` 建（或复用）同主名子文件夹，按 R2 将 X 移入。
 3. 在该子文件夹内按 R3、R4 新建/修改 R 脚本，把输入读取与输出写入都指向该子文件夹。
    - 脚本保存为 **UTF-8**（No BOM 已在本环境验证可用；若你的编辑器习惯带 BOM，请用 `encoding="utf-8"` 写入）。
-4. 用 `run_r`（或 `python r_runner.py <相对路径>`）运行脚本，核对 `stdout`、`stderr` 与退出代码；超时默认 300 秒，可按需传 `timeout`。
+4. 用 `run_r`（或 `python core/r_runner.py <相对路径>`）运行脚本，核对 `stdout`、`stderr` 与退出代码；超时默认 300 秒，可按需传 `timeout`。
 5. 交付时用最终路径说明结果，路径应都在 `working_place/<文件主名>/` 下。
 
 ## 处理"已归档任务"的后续指令
@@ -72,7 +74,7 @@
 
 ## 通过 MCP 接入（任何 agent）
 
-服务端 `mcp_server.py` 提供两个工具：
+服务端 `core/mcp_server.py` 提供两个工具：
 
 | 工具 | 说明 |
 |---|---|
@@ -80,8 +82,8 @@
 | `list_tasks()` | 只读列出 `working_place/` 下的任务目录及文件概览（名称、相对路径、文件数、文件清单、大小、修改时间）。 |
 
 传输方式：
-- `stdio`（默认）：本地客户端拉起 `python mcp_server.py`。
-- `streamable-http`：`python mcp_server.py --transport streamable-http --host 127.0.0.1 --port 8765`，端点 `/mcp`；如设置环境变量 `AI_R_TOKEN`，请求需带 `Authorization: Bearer <token>`。
+- `stdio`（默认）：本地客户端拉起 `python core/mcp_server.py`。
+- `streamable-http`：`python core/mcp_server.py --transport streamable-http --host 127.0.0.1 --port 8765`，端点 `/mcp`；如设置环境变量 `AI_R_TOKEN`，请求需带 `Authorization: Bearer <token>`。
 
 本文件中的规则同时通过 MCP `instructions` 下发给接入的 agent，因此即使客户端不自动读取 `AGENTS.md`，agent 也能获得工作流摘要。
 
@@ -89,10 +91,23 @@
 
 | 变量 | 作用 |
 |---|---|
-| `AI_R_HOME` | 项目根目录；未设置时自动推导为 `r_runner.py` / `mcp_server.py` 所在目录。服务端运行 R 时会把它导出给子进程，供脚本读取。 |
+| `AI_R_HOME` | 项目根目录；未设置时自动推导（`core/` 脚本的父目录，即项目根）。服务端运行 R 时会把它导出给子进程，供脚本读取。 |
 | `RSCRIPT_PATH` | 指定 `Rscript` 可执行文件；未设置时在 `PATH` 中查找 `Rscript`。 |
 | `AI_R_TOKEN` | 仅 HTTP 模式：设置后要求 `Authorization: Bearer <AI_R_TOKEN>`。 |
 | `AI_R_TRANSPORT` / `AI_R_HOST` / `AI_R_PORT` / `AI_R_HTTP_PATH` | 可选，作为对应 CLI 参数的默认值。 |
+
+## 图形界面（gui/，可选）
+
+普通用户可使用 `gui/build/bin/AI-R.exe`（或在 `gui/` 下 `wails build` 得到）：
+
+- **任务文件**：浏览 `working_place/` 任务与文件，预览图片/文本/CSV/Markdown，支持新建任务/文件夹、重命名、删除、导入文件、用默认程序打开。
+- **运行 R**：选择脚本运行，查看 stdout/stderr/退出码/耗时。
+- **接入 Agent**：切换 stdio / streamable-http，生成并复制客户端配置 JSON 与"给 Agent 的接入提示"；可启动/停止 MCP 服务。
+- **Python 环境**：仅 MCP 需要。缺失时 GUI 会提示并允许打开 Python 下载页或一键安装（winget）并创建 `.venv`、安装 `core/requirements.txt`；不检测通过也不影响其他功能。
+- **设置**：主题（浅/深/跟随系统）、强调色、Rscript/Python 路径、项目根、更新源占位字段。
+- **关于与更新**：版本显示与"检查更新"入口（更新源未配置时提示，自动下载更新后续接入）。
+
+GUI 配置保存在项目根 `.ai-r/gui-settings.json`（已被 `.gitignore` 忽略）。
 
 ## 修改约定
 

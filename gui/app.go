@@ -1,0 +1,416 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"air-gui/internal/files"
+	"air-gui/internal/mcpservice"
+	"air-gui/internal/pythonenv"
+	"air-gui/internal/runner"
+	"air-gui/internal/settings"
+	"air-gui/internal/updater"
+	"air-gui/internal/workspace"
+)
+
+// App is the Wails-bound application struct. All exported methods are
+// callable from the frontend via window.go.main.App.<Method>.
+type App struct {
+	ctx  context.Context
+	root string
+	cfg  settings.Settings
+	mcp  *mcpservice.Service
+}
+
+func NewApp() *App {
+	return &App{mcp: mcpservice.New()}
+}
+
+// startup is called by Wails when the window is ready.
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	a.initRoot()
+}
+
+func (a *App) initRoot() {
+	// 1) explicit setting
+	// 2) executable dir / cwd upwards search
+	// 3) AI_R_HOME
+	candidates := []string{}
+	if exe, err := os.Executable(); err == nil {
+		candidates = append(candidates, filepath.Dir(exe))
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		candidates = append(candidates, cwd)
+	}
+	if env := strings.TrimSpace(os.Getenv("AI_R_HOME")); env != "" {
+		candidates = append(candidates, env)
+	}
+	root := ""
+	for _, c := range candidates {
+		if r := workspace.FindRoot(c); r != "" {
+			root = r
+			break
+		}
+	}
+	if root == "" {
+		// try saved settings if any (best effort in known locations)
+		for _, c := range candidates {
+			if cfg, err := settings.Load(c); err == nil && cfg.ProjectRoot != "" && pythonenv.ValidRoot(cfg.ProjectRoot) {
+				root = cfg.ProjectRoot
+				break
+			}
+		}
+	}
+	if root == "" && len(candidates) > 0 {
+		root = candidates[0]
+	}
+	a.root = root
+	if cfg, err := settings.Load(root); err == nil {
+		a.cfg = cfg
+	} else {
+		a.cfg = settings.Defaults()
+	}
+	if a.cfg.ProjectRoot == "" || !pythonenv.ValidRoot(a.cfg.ProjectRoot) {
+		a.cfg.ProjectRoot = root
+		_, _ = settings.Save(root, a.cfg)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// State / workspace
+// ---------------------------------------------------------------------------
+
+// State is the initial snapshot for the frontend.
+type State struct {
+	Root        string            `json:"root"`
+	RootValid   bool              `json:"rootValid"`
+	Version     string            `json:"version"`
+	Settings    settings.Settings `json:"settings"`
+	Python      pythonenv.Status  `json:"python"`
+	HasCore     bool              `json:"hasCore"`
+	WorkingPlace bool             `json:"workingPlace"`
+}
+
+func (a *App) GetState() State {
+	st := State{
+		Root:      a.root,
+		RootValid: pythonenv.ValidRoot(a.root),
+		Version:   updater.Version,
+		Settings:  a.cfg,
+		Python:    pythonenv.Detect(a.root, a.cfg.PythonPath),
+	}
+	_, err := os.Stat(filepath.Join(a.root, "core", "mcp_server.py"))
+	st.HasCore = err == nil
+	_, err = os.Stat(filepath.Join(a.root, "working_place"))
+	st.WorkingPlace = err == nil
+	return st
+}
+
+// ChooseRoot opens a folder chooser to select the project root.
+func (a *App) ChooseRoot() (string, error) {
+	dir, err := wailsruntime.OpenDirectoryDialog(a.ctx, wailsruntime.OpenDialogOptions{Title: "选择 AI-R 项目根目录"})
+	if err != nil || dir == "" {
+		return "", err
+	}
+	if !pythonenv.ValidRoot(dir) {
+		return "", errors.New("所选目录不是 AI-R 项目根目录（缺少 core/mcp_server.py）")
+	}
+	a.root = dir
+	a.cfg.ProjectRoot = dir
+	_, _ = settings.Save(dir, a.cfg)
+	return dir, nil
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+func (a *App) GetSettings() settings.Settings { return a.cfg }
+
+func (a *App) SaveSettings(s settings.Settings) (settings.Settings, error) {
+	if s.ProjectRoot != "" && pythonenv.ValidRoot(s.ProjectRoot) && s.ProjectRoot != a.root {
+		a.root = s.ProjectRoot
+	}
+	// keep existing token if left blank
+	if strings.TrimSpace(s.MCPToken) == "" && a.cfg.MCPToken != "" {
+		s.MCPToken = a.cfg.MCPToken
+	}
+	saved, err := settings.Save(a.root, s)
+	if err != nil {
+		return a.cfg, err
+	}
+	a.cfg = saved
+	return saved, nil
+}
+
+func (a *App) GenerateToken() string {
+	t := settings.NewToken()
+	a.cfg.MCPToken = t
+	_, _ = settings.Save(a.root, a.cfg)
+	return t
+}
+
+// ---------------------------------------------------------------------------
+// Files (working_place)
+// ---------------------------------------------------------------------------
+
+func (a *App) ListTasks() ([]files.Task, error) {
+	return files.ListTasks(a.root)
+}
+
+func (a *App) ListDir(rel string) ([]files.Entry, error) {
+	return files.ListDir(a.root, rel)
+}
+
+func (a *App) ReadText(rel string) (files.TextContent, error) {
+	return files.ReadText(a.root, rel)
+}
+
+func (a *App) ReadImage(rel string) (files.ImageContent, error) {
+	return files.ReadImage(a.root, rel)
+}
+
+func (a *App) CreateDir(parentRel, name string) (string, error) {
+	return files.CreateDir(a.root, parentRel, name)
+}
+
+func (a *App) RenamePath(rel, newName string) (string, error) {
+	return files.Rename(a.root, rel, newName)
+}
+
+func (a *App) DeletePath(rel string) error {
+	return files.Delete(a.root, rel)
+}
+
+// ImportFile copies a file selected via dialog into destDirRel.
+func (a *App) ImportFile(destDirRel string) (string, error) {
+	path, err := wailsruntime.OpenFileDialog(a.ctx, wailsruntime.OpenDialogOptions{Title: "选择要导入的文件"})
+	if err != nil || path == "" {
+		return "", err
+	}
+	return files.ImportFile(a.root, path, destDirRel)
+}
+
+// OpenPath opens a file/folder with the system default application.
+func (a *App) OpenPath(rel string) error {
+	abs, err := workspace.ResolveInsideWorkingPlace(a.root, rel)
+	if err != nil {
+		return err
+	}
+	return openWithDefault(abs)
+}
+
+// RevealPath opens the file's parent folder in the file manager.
+func (a *App) RevealPath(rel string) error {
+	abs, err := workspace.ResolveInsideWorkingPlace(a.root, rel)
+	if err != nil {
+		return err
+	}
+	return revealInExplorer(abs)
+}
+
+func (a *App) AllScripts() ([]string, error) {
+	return files.AllScripts(a.root)
+}
+
+// ---------------------------------------------------------------------------
+// R runner
+// ---------------------------------------------------------------------------
+
+func (a *App) RunScript(scriptRel string, timeout int) runner.Result {
+	return runner.Run(a.root, scriptRel, timeout, a.cfg.RscriptPath)
+}
+
+// DetectR returns the resolved Rscript path or an error message.
+func (a *App) DetectR() map[string]any {
+	p, err := runner.ResolveRscript(a.cfg.RscriptPath)
+	if err != nil {
+		return map[string]any{"ok": false, "error": err.Error()}
+	}
+	return map[string]any{"ok": true, "path": p}
+}
+
+// ---------------------------------------------------------------------------
+// Python environment (for MCP only)
+// ---------------------------------------------------------------------------
+
+func (a *App) DetectPython() pythonenv.Status {
+	return pythonenv.Detect(a.root, a.cfg.PythonPath)
+}
+
+// SetupVenv creates .venv and installs core requirements, pushing log lines via events.
+func (a *App) SetupVenv() (pythonenv.Status, error) {
+	log := func(line string) {
+		if a.ctx != nil {
+			wailsruntime.EventsEmit(a.ctx, "python:log", line)
+		}
+	}
+	st := pythonenv.Detect(a.root, a.cfg.PythonPath)
+	if err := pythonenv.SetupVenv(a.root, st.SystemPython, log); err != nil {
+		return pythonenv.Detect(a.root, a.cfg.PythonPath), err
+	}
+	return pythonenv.Detect(a.root, a.cfg.PythonPath), nil
+}
+
+// InstallPython runs winget to install Python, then the user can call SetupVenv.
+func (a *App) InstallPython() (pythonenv.Status, error) {
+	log := func(line string) {
+		if a.ctx != nil {
+			wailsruntime.EventsEmit(a.ctx, "python:log", line)
+		}
+	}
+	if err := pythonenv.InstallPythonViaWinget(log); err != nil {
+		return pythonenv.Detect(a.root, a.cfg.PythonPath), err
+	}
+	return pythonenv.Detect(a.root, a.cfg.PythonPath), nil
+}
+
+// OpenPythonDownload opens the official Python download page in the browser.
+func (a *App) OpenPythonDownload() {
+	if a.ctx != nil {
+		wailsruntime.BrowserOpenURL(a.ctx, pythonenv.PythonDownloadURL)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// MCP service
+// ---------------------------------------------------------------------------
+
+func (a *App) MCPStatus() mcpservice.Status {
+	return a.mcp.Status()
+}
+
+func (a *App) StartMCP() (mcpservice.Status, error) {
+	st := pythonenv.Detect(a.root, a.cfg.PythonPath)
+	py := st.VenvPython
+	if !st.VenvReady {
+		if strings.TrimSpace(a.cfg.PythonPath) != "" && pythonenv.ValidRoot(a.root) {
+			// allow manual python override if it can import mcp
+			if pythonenv.Detect(a.root, a.cfg.PythonPath).DepsOK {
+				py = a.cfg.PythonPath
+			}
+		}
+		if py == "" || !pythonenv.Detect(a.root, a.cfg.PythonPath).DepsOK {
+			return a.mcp.Status(), errors.New("Python 环境未就绪：请先创建 .venv 并安装 core/requirements.txt（接入页面提供一键引导）")
+		}
+	}
+	port := a.cfg.MCPPort
+	if port <= 0 {
+		port = 8765
+	}
+	host := "127.0.0.1"
+	var token string
+	if a.cfg.MCPTransport == "streamable-http" {
+		token = a.cfg.MCPToken
+		if token == "" {
+			token = settings.NewToken()
+			a.cfg.MCPToken = token
+			_, _ = settings.Save(a.root, a.cfg)
+		}
+	}
+	if err := a.mcp.Start(a.root, py, host, port, token); err != nil {
+		return a.mcp.Status(), err
+	}
+	return a.mcp.Status(), nil
+}
+
+func (a *App) StopMCP() mcpservice.Status {
+	_ = a.mcp.Stop()
+	return a.mcp.Status()
+}
+
+// ---------------------------------------------------------------------------
+// Config snippets & prompts
+// ---------------------------------------------------------------------------
+
+func (a *App) clientArgs() mcpservice.ClientConfigArgs {
+	st := pythonenv.Detect(a.root, a.cfg.PythonPath)
+	py := st.VenvPython
+	if py == "" {
+		py = st.SystemPython
+	}
+	return mcpservice.ClientConfigArgs{
+		Root:      a.root,
+		Python:    py,
+		Transport: a.cfg.MCPTransport,
+		Host:      "127.0.0.1",
+		Port:      a.cfg.MCPPort,
+		Token:     a.cfg.MCPToken,
+	}
+}
+
+// GenerateClientConfig returns a JSON config snippet for the current transport.
+func (a *App) GenerateClientConfig() string {
+	args := a.clientArgs()
+	if a.cfg.MCPTransport == "streamable-http" {
+		return mcpservice.StreamableHTTPConfig(args)
+	}
+	return mcpservice.GenericStdioConfig(args)
+}
+
+// GetAgentPrompt returns the paste-into-agent prompt.
+func (a *App) GetAgentPrompt() string {
+	return mcpservice.AgentPrompt(a.clientArgs())
+}
+
+// ---------------------------------------------------------------------------
+// Updater (placeholder)
+// ---------------------------------------------------------------------------
+
+func (a *App) CheckUpdate() updater.Status {
+	return updater.Check(a.cfg.UpdateOwner, a.cfg.UpdateRepo)
+}
+
+// ---------------------------------------------------------------------------
+// Small utilities
+// ---------------------------------------------------------------------------
+
+// CopyText copies text to the system clipboard.
+func (a *App) CopyText(text string) bool {
+	if a.ctx == nil {
+		return false
+	}
+	return wailsruntime.ClipboardSetText(a.ctx, text) == nil
+}
+
+// OpenURL opens an external URL in the default browser.
+func (a *App) OpenURL(url string) {
+	if a.ctx != nil {
+		wailsruntime.BrowserOpenURL(a.ctx, url)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Platform helpers
+// ---------------------------------------------------------------------------
+
+func openWithDefault(abs string) error {
+	switch runtime.GOOS {
+	case "windows":
+		return exec.Command("cmd", "/c", "start", "", abs).Start()
+	case "darwin":
+		return exec.Command("open", abs).Start()
+	default:
+		return exec.Command("xdg-open", abs).Start()
+	}
+}
+
+func revealInExplorer(abs string) error {
+	info, err := os.Stat(abs)
+	if err == nil && !info.IsDir() {
+		// select file in explorer
+		if runtime.GOOS == "windows" {
+			return exec.Command("explorer", "/select,"+abs).Start()
+		}
+		abs = filepath.Dir(abs)
+	}
+	return openWithDefault(abs)
+}

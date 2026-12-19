@@ -1,0 +1,17 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "ai-r-gui",
+  "outputfilename": "AI-R",
+  "frontend:install": "",
+  "frontend:build": "",
+  "frontend:dev:watcher": "",
+  "frontend:dev:serverUrl": "",
+  "author": {
+    "name": "AI-R"
+  },
+  "info": {
+    "productName": "AI-R",
+    "productVersion": "0.1.0",
+    "comments": "AI-R desktop workspace"
+  }
+}

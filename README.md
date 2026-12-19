@@ -1,100 +1,109 @@
 # AI-R
 
-用 R 脚本处理数据/文本文件的个人工作区，已改造成**任何 MCP 兼容 agent 都可接入**的项目。
-工作约定见 [AGENTS.md](AGENTS.md)（唯一事实来源）；Claude Code 入口见 [CLAUDE.md](CLAUDE.md)。
+用 R 脚本处理数据/文本文件的个人工作区。项目分为两部分：
+
+- **core/** —— 开发者 / agent 功能层（无界面）：MCP 服务（`run_r`、`list_tasks`）、R 执行层、工作约定、客户端配置模板、自检。任何 MCP 兼容 agent 均可接入。
+- **gui/** —— 傻瓜式桌面软件（Wails：Go 后端 + WebView2 前端）：类似文件浏览器的任务查看与管理、运行 R、主题外观、Agent 接入配置与一键复制提示、Python 环境引导、更新入口（占位）。普通用户直接运行 `gui/build/bin/AI-R.exe`。
+
+完整工作约定见 [AGENTS.md](AGENTS.md)（唯一事实来源）；Claude Code 入口见 [CLAUDE.md](CLAUDE.md)。
 
 ## 目录结构
 
 ```
 AI-R/
-├── AGENTS.md              工作约定（R1–R4、路径约定、MCP 接入说明）
-├── CLAUDE.md              指向 AGENTS.md 的 Claude Code 入口
-├── mcp_server.py          MCP 服务（工具：run_r、list_tasks；stdio / streamable-http）
-├── r_runner.py            共用 R 执行层 + 命令行入口
-├── requirements.txt       锁定直接依赖（mcp==2.1.1、uvicorn）
-├── start_mcp.bat / .sh    启动器（自动使用同目录 .venv）
-├── docs/mcp-configs/      各客户端配置模板（占位符，不写死本机路径）
-├── tests/smoke_test.py    最小自检
-└── working_place/         任务归档区：一个任务 = 一个子文件夹（含 3 个历史任务）
+├── AGENTS.md                    工作约定（R1–R4、路径约定、MCP 接入说明）
+├── CLAUDE.md                    指向 AGENTS.md 的 Claude Code 入口
+├── core/                        开发者功能层（无外观）
+│   ├── mcp_server.py            MCP 服务（run_r、list_tasks；stdio / streamable-http）
+│   ├── r_runner.py              共用 R 执行层 + 命令行入口
+│   ├── requirements.txt         依赖（mcp==2.1.1、uvicorn）
+│   ├── start_mcp.bat / .sh      启动器（自动使用仓库根 .venv）
+│   ├── docs/mcp-configs/        各客户端配置模板（占位符）
+│   └── tests/smoke_test.py      最小自检（18 项）
+├── gui/                         桌面软件（Wails）
+│   ├── main.go / app.go         Wails 入口与绑定方法
+│   ├── internal/                后端模块：workspace/files/runner/pythonenv/mcpservice/settings/updater
+│   ├── frontend/                纯静态前端（index.html / style.css / app.js，无构建步骤）
+│   ├── build/                   图标与构建产物（build/bin/AI-R.exe）
+│   └── wails.json / go.mod
+├── working_place/               任务归档区：一个任务 = 一个子文件夹（含 3 个历史任务）
+└── .ai-r/                       GUI 本地配置与日志（已 gitignore）
 ```
 
-## 新机器一键初始化
+## 两部分怎么用
 
-需要：Python 3.10+（本项目在 3.14.5 上验证）与 R（`Rscript` 需在 `PATH`，或设置 `RSCRIPT_PATH`）。
+### 普通用户（桌面软件 gui/）
+
+- 直接运行 **`gui/build/bin/AI-R.exe`**。
+- 首次使用自动探测项目根目录（exe 所在目录向上查找含 `core/` 与 `working_place/` 的目录；找不到可在“设置/左下角”手动更换）。
+- 功能页：
+  - **任务文件**：浏览 `working_place/` 任务与文件；图片缩略图预览、文本/CSV/R 脚本查看；新建任务/文件夹、重命名、删除、导入文件、打开位置/默认程序。
+  - **运行 R**：选择任意 `.R` 脚本运行，显示 stdout/stderr/退出码/耗时；默认超时 300 秒。
+  - **接入 Agent**：切换 `stdio` / `streamable-http`（端口、Token 可生成），一键复制客户端配置 JSON 与“给 Agent 的接入提示”；可启动/停止 MCP 服务并查看日志。
+  - **设置**：主题（浅色/深色/跟随系统）、强调色、`Rscript` 路径、`Python` 路径、项目根、更新源占位字段。
+  - **关于与更新**：版本显示 + “检查更新”（更新源未配置时提示；GitHub Releases 自动下载更新后续接入）。
+- Python 环境只在启动/使用 MCP 时需要：缺失时弹窗可选择“打开 Python 下载页”或“一键安装（winget）并创建 `.venv`、安装 `core/requirements.txt`”；未就绪不影响浏览、运行 R、设置。
+
+### 开发者 / agent（core/）
+
+新机器初始化（需要 Python 3.10+，本项目在 3.14.5 验证；R 需 `Rscript` 在 PATH 或设 `RSCRIPT_PATH`）：
 
 ```bash
-# 在项目根目录
 python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt    # Windows
-# .venv/bin/python -m pip install -r requirements.txt       # macOS / Linux
+.venv\Scripts\python -m pip install -r core/requirements.txt    # Windows
+# .venv/bin/python -m pip install -r core/requirements.txt       # macOS / Linux
 ```
 
-（R 包依赖视任务而定，当前历史任务使用 ggplot2、openxlsx、dplyr 等，自行在 R 中 `install.packages()`。）
-
-## 启动方式
-
-### stdio（本地客户端默认）
+运行 MCP：
 
 ```bat
-start_mcp.bat
+core\start_mcp.bat                                     :: stdio（客户端自动拉起）
+core\start_mcp.bat --transport streamable-http --port 8765
 ```
 
-或直接：
+或：
 
 ```bash
-.venv\Scripts\python mcp_server.py
+.venv\Scripts\python core\mcp_server.py --transport streamable-http --host 127.0.0.1 --port 8765
 ```
 
-客户端会把该命令作为子进程拉起，无需手动常驻。
+端点 `http://127.0.0.1:8765/mcp`；设置 `AI_R_TOKEN` 后需 `Authorization: Bearer <token>`。
 
-### streamable-http（本地或远端客户端）
+命令行直接跑 R：
 
 ```bash
-.venv\Scripts\python mcp_server.py --transport streamable-http --host 127.0.0.1 --port 8765
+.venv\Scripts\python core\r_runner.py "working_place/<任务>/<脚本>.R" --timeout 300
 ```
 
-端点：`http://127.0.0.1:8765/mcp`。
-
-设置 `AI_R_TOKEN` 后，所有请求必须携带 `Authorization: Bearer <token>`：
+自检：
 
 ```bash
-set AI_R_TOKEN=your-secret
-start_mcp.bat --transport streamable-http
+.venv\Scripts\python core\tests\smoke_test.py
 ```
 
-CLI 参数：`--transport {stdio,streamable-http}`、`--host`（默认 `127.0.0.1`）、`--port`（默认 `8765`）、`--path`（默认 `/mcp`）。
+客户端接入模板见 `core/docs/mcp-configs/`：`claude-code.mcp.json`、`vscode.mcp.json`、`cursor.mcp.json`、`codex.config.toml`、`generic-stdio.json`、`generic-streamable-http.json`（把 `<PROJECT_DIR>` 换成项目实际目录）。本仓库 `.vscode/mcp.json` 已配置好（`${workspaceFolder}/core/mcp_server.py`）。
+
+## 构建 GUI（开发者）
+
+需要：Go（本机验证 1.27.5）、Wails CLI v2（本机验证 v2.17.3：`go install github.com/wailsapp/wails/v2/cmd/wails@latest`，国内可设 `GOPROXY=https://goproxy.cn,direct`）、WebView2 Runtime（Win10/11 通常已带）、Node（仅静态前端无需 npm 安装）。
+
+```bash
+cd gui
+go test ./...
+wails build -platform windows/amd64        # 产出 gui/build/bin/AI-R.exe
+```
 
 ## 环境变量
 
 | 变量 | 作用 | 默认 |
 |---|---|---|
-| `AI_R_HOME` | 项目根目录 | 服务端脚本所在目录 |
-| `RSCRIPT_PATH` | `Rscript` 可执行文件路径 | 在 `PATH` 中查找 |
+| `AI_R_HOME` | 项目根目录 | 服务端脚本自动推导（`core/` 的父目录） |
+| `RSCRIPT_PATH` | `Rscript` 可执行文件路径 | 在 PATH 中查找 |
 | `AI_R_TOKEN` | HTTP 模式 Bearer Token；未设置则不校验 | 空 |
-| `AI_R_TRANSPORT` / `AI_R_HOST` / `AI_R_PORT` / `AI_R_HTTP_PATH` | 对应 CLI 参数的默认值 | `stdio` / `127.0.0.1` / `8765` / `/mcp` |
+| `AI_R_TRANSPORT` / `AI_R_HOST` / `AI_R_PORT` / `AI_R_HTTP_PATH` | 对应 CLI 参数默认值 | `stdio` / `127.0.0.1` / `8765` / `/mcp` |
 
-## 命令行直接跑 R
+## 说明
 
-```bash
-.venv\Scripts\python r_runner.py "working_place/<任务>/<脚本>.R" --timeout 300
-```
-
-脚本路径必须在项目目录内，相对路径以项目根目录为基准。
-
-## 接入客户端
-
-`docs/mcp-configs/` 提供各客户端模板（请把 `<PROJECT_DIR>` 替换为项目实际目录，或使用客户端支持的工作区变量）：
-
-- `claude-code.mcp.json` → 项目根 `.mcp.json`
-- `vscode.mcp.json` → 项目 `.vscode/mcp.json`（本仓库已内置一份使用 `${workspaceFolder}` 的版本）
-- `cursor.mcp.json` → 项目 `.cursor/mcp.json`
-- `codex.config.toml` → `~/.codex/config.toml` 的 `[mcp_servers.AI-R]` 片段
-- `generic-stdio.json` / `generic-streamable-http.json` → 其他 MCP 客户端
-
-## 自检
-
-```bash
-.venv\Scripts\python tests\smoke_test.py
-```
-
-覆盖：服务可导入且工具齐全、`run_r` 执行中文/空格/括号路径脚本、路径穿越拒绝、超时终止、HTTP 模式连通与鉴权、临时文件清理。
+- `working_place/` 下 3 个历史任务目录（`materail_list`、`P020261109323821273144(CPI)`、`卫生系统人员统计`）及其脚本保持原样，不做修改。
+- GUI 本地设置存在 `.ai-r/gui-settings.json`（已忽略）。
+- GitHub Releases 自动更新已预留设置字段与“检查更新”入口，真实下载/替换后续接入。
