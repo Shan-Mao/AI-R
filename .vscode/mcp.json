@@ -4,7 +4,7 @@
 			"type": "stdio",
 			"command": "${workspaceFolder}/.venv/Scripts/python.exe",
 			"args": [
-				"${workspaceFolder}/mcp_server.py"
+				"${workspaceFolder}/core/mcp_server.py"
 			],
 			"env": {
 				"AI_R_HOME": "${workspaceFolder}"

@@ -1,5 +1,0 @@
-# Append to ~/.codex/config.toml (replace <PROJECT_DIR> with the actual path)
-[mcp_servers.AI-R]
-command = "<PROJECT_DIR>/.venv/Scripts/python.exe"
-args = ["<PROJECT_DIR>/mcp_server.py"]
-env = { AI_R_HOME = "<PROJECT_DIR>" }

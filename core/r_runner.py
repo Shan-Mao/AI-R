@@ -5,9 +5,9 @@ helpers in this module, so behaviour is identical no matter how an agent runs R.
 
 Conventions
 -----------
-* Project root: ``AI_R_HOME`` environment variable if set, otherwise the
-  directory containing this file. Nothing in this module hardcodes a machine
-  specific path.
+* Project root: ``AI_R_HOME`` environment variable if set, otherwise the parent
+  of this ``core/`` directory (or the directory containing this file when
+  copied standalone). Nothing in this module hardcodes a machine specific path.
 * R interpreter: ``RSCRIPT_PATH`` environment variable if set, otherwise
   ``Rscript`` looked up on ``PATH``.
 * Working directory: every script is executed with ``cwd`` set to the project
@@ -30,11 +30,18 @@ DEFAULT_TIMEOUT = 300  # seconds
 
 
 def resolve_project_root() -> Path:
-    """Return the AI-R project root directory (never hardcoded)."""
+    """Return the AI-R project root directory (never hardcoded).
+
+    Order: ``AI_R_HOME`` env var -> parent of this ``core/`` directory when the
+    repo layout is present -> the directory containing this file.
+    """
     env = os.environ.get("AI_R_HOME", "").strip()
     if env:
         return Path(env).expanduser().resolve()
-    return Path(__file__).resolve().parent
+    here = Path(__file__).resolve().parent
+    if here.name == "core":
+        return here.parent
+    return here
 
 
 def resolve_rscript() -> str:

@@ -25,6 +25,7 @@ from mcp.server.mcpserver import MCPServer
 
 INSTRUCTIONS = """\
 AI-R 是用于运行 R 脚本处理数据/文本文件的个人工作区（项目根目录由服务端自动推导，可用环境变量 AI_R_HOME 覆盖）。
+本服务位于 core/mcp_server.py；工作流约定全文见项目根目录的 AGENTS.md。
 
 ## 目录约定
 - 项目根目录：只放待分派的原始文件、运行环境和约定文件（AGENTS.md）。

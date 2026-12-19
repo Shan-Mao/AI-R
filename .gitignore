@@ -22,3 +22,12 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# Local GUI state / logs
+.ai-r/
+
+# GUI build artifacts
+gui/build/bin/
+gui/node_modules/
+gui/frontend/node_modules/
+gui/frontend/dist/

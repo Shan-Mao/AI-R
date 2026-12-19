@@ -1,8 +1,0 @@
-{
-  "_comment": "Generic streamable-http client template. Start the server first: python mcp_server.py --transport streamable-http --port 8765. Set AI_R_TOKEN on the server to require the Authorization header.",
-  "type": "streamable-http",
-  "url": "http://127.0.0.1:8765/mcp",
-  "headers": {
-    "Authorization": "Bearer <AI_R_TOKEN>"
-  }
-}
