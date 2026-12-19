@@ -301,11 +301,11 @@ func (a *App) DetectR() renv.Status {
 	return renv.Detect(a.cfg.RscriptPath)
 }
 
-// InstallR runs winget to install R and streams log lines via "env:log".
+// InstallR runs winget to install R and streams log lines via "r:log".
 func (a *App) InstallR() (renv.Status, error) {
 	log := func(line string) {
 		if a.ctx != nil {
-			wailsruntime.EventsEmit(a.ctx, "env:log", line)
+			wailsruntime.EventsEmit(a.ctx, "r:log", line)
 		}
 	}
 	if err := renv.InstallRViaWinget(log); err != nil {
@@ -333,7 +333,7 @@ func (a *App) DetectPython() pythonenv.Status {
 func (a *App) SetupVenv() (pythonenv.Status, error) {
 	log := func(line string) {
 		if a.ctx != nil {
-			wailsruntime.EventsEmit(a.ctx, "env:log", line)
+			wailsruntime.EventsEmit(a.ctx, "python:log", line)
 		}
 	}
 	st := pythonenv.Detect(a.root, a.cfg.PythonPath)
@@ -347,7 +347,7 @@ func (a *App) SetupVenv() (pythonenv.Status, error) {
 func (a *App) InstallPython() (pythonenv.Status, error) {
 	log := func(line string) {
 		if a.ctx != nil {
-			wailsruntime.EventsEmit(a.ctx, "env:log", line)
+			wailsruntime.EventsEmit(a.ctx, "python:log", line)
 		}
 	}
 	if err := pythonenv.InstallPythonViaWinget(log); err != nil {

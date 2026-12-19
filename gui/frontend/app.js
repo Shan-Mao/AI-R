@@ -615,16 +615,16 @@ function bindEvents() {
       const st = $("#mcpStatusText");
       if (st) st.textContent = "自动启动失败：" + msg;
     });
-    window.runtime.EventsOn("env:log", (line) => {
-      for (const id of ["#pythonLogs", "#rInstallLogs"]) {
-        const logs = $(id);
-        if (logs) {
-          logs.classList.remove("hidden");
-          logs.textContent += line + "\n";
-          logs.scrollTop = logs.scrollHeight;
-        }
+    const appendEnvLog = (sel) => (line) => {
+      const logs = $(sel);
+      if (logs) {
+        logs.classList.remove("hidden");
+        logs.textContent += line + "\n";
+        logs.scrollTop = logs.scrollHeight;
       }
-    });
+    };
+    window.runtime.EventsOn("r:log", appendEnvLog("#rInstallLogs"));
+    window.runtime.EventsOn("python:log", appendEnvLog("#pythonLogs"));
     window.runtime.EventsOn("r:output", (payload) => {
       if (!payload) return;
       if (payload.stream === "stderr") termAppend(payload.text + "\n", "term-stderr");
