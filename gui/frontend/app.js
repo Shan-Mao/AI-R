@@ -37,7 +37,14 @@ function toast(msg, ms = 2200) {
   toast._t = setTimeout(() => t.classList.add("hidden"), ms);
 }
 function kindIcon(k) {
-  return { image: "🖼", text: "📄", r: "📜", spreadsheet: "📊", other: "📦" }[k] || "📄";
+  const svg = (inner) => `<svg class="file-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+  switch (k) {
+    case "image": return svg('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5L5 20"/>');
+    case "r": return svg('<path d="M6 4v16"/><path d="M6 5h8a4 4 0 0 1 0 8H6"/><path d="M12 13l6 7"/>');
+    case "spreadsheet": return svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/>');
+    case "text": return svg('<path d="M6 3h9l3 3v15H6z"/><path d="M9 9h6M9 13h6M9 17h4"/>');
+    default: return svg('<path d="M6 3h9l3 3v15H6z"/>');
+  }
 }
 
 async function call(method, ...args) {
@@ -125,6 +132,8 @@ async function init() {
   await refreshTasks();
   setupEvents();
   bindEvents();
+  refreshRStatus().catch(() => {});
+  refreshPythonStatus().catch(() => {});
 }
 
 /* ---------------- tasks / files ---------------- */
@@ -159,12 +168,12 @@ async function refreshTasks(force) {
 
 async function refreshFiles(showToast) {
   const btn = $("#btnRefreshFiles");
-  if (btn) { btn.disabled = true; btn.textContent = "⟳ 刷新中…"; }
+  if (btn) { btn.disabled = true; btn.innerHTML = '<svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><polyline points="21 3 21 9 15 9"/></svg> 刷新中…'; }
   try {
     const changed = await refreshTasks(true);
     if (showToast) toast(changed ? "已刷新文件列表" : "文件列表已是最新");
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "⟳ 刷新文件"; }
+    if (btn) { btn.disabled = false; btn.innerHTML = '<svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><polyline points="21 3 21 9 15 9"/></svg> 刷新文件'; }
   }
 }
 
@@ -192,7 +201,7 @@ function renderTaskDetail(t) {
       <td>${fmtSize(f.size)}</td>
       <td>${esc(f.modified || "")}</td>
       <td><div class="file-actions">
-        <button class="btn small ghost" data-act="run" title="运行">▶</button>
+        <button class="btn small ghost" data-act="run" title="运行"><svg class="ico-svg" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg></button>
         <button class="btn small ghost" data-act="open" title="用默认程序打开">打开</button>
         <button class="btn small ghost" data-act="rename" title="重命名">改名</button>
         <button class="btn small ghost danger" data-act="delete" title="删除">删除</button>
@@ -282,26 +291,51 @@ async function runScript(scriptRel) {
   const timeout = parseInt($("#runTimeout").value || "300", 10);
   const btn = $("#runBtn");
   btn.disabled = true; btn.textContent = "运行中…";
+  termReset();
+  termAppend("$ Rscript " + scriptRel.split("/").pop() + "\n", "term-prompt");
   try {
     const r = await call("RunScript", scriptRel, timeout);
     renderRunResult(r);
   } catch (e) {
     renderRunResult({ ok: false, error: String(e), exitCode: -1, stdout: "", stderr: "", timedOut: false, durationMs: 0 });
   } finally {
-    btn.disabled = false; btn.textContent = "▶ 运行";
+    btn.disabled = false;
+    btn.innerHTML = '<svg class="ico-svg" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg> 运行';
   }
 }
 
+let __termRaw = "";
+function termAppend(text, cls) {
+  const pre = $("#runTerminal");
+  if (!pre) return;
+  const span = document.createElement("span");
+  if (cls) span.className = cls;
+  span.textContent = text;
+  pre.appendChild(span);
+  pre.scrollTop = pre.scrollHeight;
+  __termRaw += text;
+}
+function termReset() {
+  __termRaw = "";
+  const pre = $("#runTerminal");
+  if (pre) pre.textContent = "";
+}
 function renderRunResult(r) {
-  $("#runResult").classList.remove("hidden");
   const badges = [];
   badges.push(`<span class="badge ${r.ok ? "ok" : "err"}">${r.ok ? "成功" : (r.timedOut ? "超时" : "失败")}</span>`);
   badges.push(`退出码 ${r.exitCode ?? "-"}`);
   badges.push(`耗时 ${r.durationMs ?? 0} ms`);
   if (r.scriptPath) badges.push(`脚本 ${esc(String(r.scriptPath).split(/[\\/]/).pop())}`);
   $("#runSummary").innerHTML = badges.join("<span class='muted'>·</span>");
-  $("#runStdout").textContent = r.stdout || "(空)";
-  $("#runStderr").textContent = (r.stderr || "") + (r.error ? "\n[错误] " + r.error : "");
+  // 如果流式回调没有输出过（例如脚本未启动），把结果里的文本补进终端
+  if (!__termRaw.trim()) {
+    const out = r.stdout || "";
+    const err = (r.stderr || "") + (r.error ? "\n[错误] " + r.error : "");
+    if (out) termAppend(out, "");
+    if (err) termAppend(err, "term-stderr");
+  } else if (r.error && !__termRaw.includes(r.error)) {
+    termAppend("\n[错误] " + r.error, "term-stderr");
+  }
 }
 
 /* ---------------- agent page ---------------- */
@@ -328,10 +362,30 @@ async function refreshPythonStatus() {
   const p = await call("DetectPython");
   state.python = p;
   const ready = p.depsOk;
-  $("#pythonStatusText").innerHTML = ready
-    ? `✅ 环境就绪：${esc(p.venvPython || p.systemPython)}`
-    : `⚠ ${esc(p.message || "Python 环境未就绪")}<br/><span class="muted">未创建 .venv 不影响文件浏览、运行 R、设置等功能。</span>`;
-  $("#btnSetupVenv").disabled = !p.systemOk;
+  const el = $("#pythonStatusText");
+  if (el) {
+    el.innerHTML = ready
+      ? `<span class="env-ok">环境就绪</span>：${esc(p.venvPython || p.systemPython)}`
+      : `<span class="env-warn">未就绪</span> ${esc(p.message || "Python 环境未就绪")}<br/><span class="muted">未创建 .venv 不影响文件浏览、运行 R、设置等功能；MCP 需要 Python。</span>`;
+  }
+  const b = $("#btnSetupVenv");
+  if (b) b.disabled = !p.systemOk;
+}
+
+async function refreshRStatus() {
+  try {
+    const r = await call("DetectR");
+    state.r = r;
+    const el = $("#rStatusText");
+    if (el) {
+      el.innerHTML = r.installed
+        ? `<span class="env-ok">R 环境就绪</span>：${esc(r.version || r.rscriptPath || "")}`
+        : `<span class="env-warn">未检测到 R</span> ${esc(r.message || "")}`;
+    }
+  } catch (e) {
+    const el = $("#rStatusText");
+    if (el) el.innerHTML = `<span class="env-warn">检测失败</span> ${esc(String(e))}`;
+  }
 }
 
 async function refreshMCPStatus() {
@@ -489,6 +543,29 @@ function bindEvents() {
   $("#btnOpenPython").onclick = () => call("OpenPythonDownload");
   $("#btnDetectPython").onclick = refreshPythonStatus;
 
+  // R env (settings page)
+  const btnR = $("#btnDetectR");
+  if (btnR) btnR.onclick = refreshRStatus;
+  const btnRInstall = $("#btnInstallR");
+  if (btnRInstall) btnRInstall.onclick = async () => {
+    const logs = $("#rInstallLogs");
+    if (logs) { logs.classList.remove("hidden"); logs.textContent = ""; }
+    btnRInstall.disabled = true;
+    try { await call("InstallR"); await refreshRStatus(); }
+    catch (e) { if (logs) logs.textContent += "\n失败：" + e; }
+    finally { btnRInstall.disabled = false; }
+  };
+  const btnRDown = $("#btnOpenRDownload");
+  if (btnRDown) btnRDown.onclick = () => call("OpenRDownload");
+
+  // terminal
+  const btnClear = $("#btnClearTerminal");
+  if (btnClear) btnClear.onclick = termReset;
+
+  // prompt modal data files (multi-select)
+  const pgDataEl = $("#pgDataFiles");
+  if (pgDataEl) pgDataEl.addEventListener("change", () => { generatePrompt(); });
+
   // settings
   $$("#themeSeg button").forEach((b) => (b.onclick = async () => {
     applyTheme(b.dataset.theme, state.accent);
@@ -537,11 +614,23 @@ function bindEvents() {
       const st = $("#mcpStatusText");
       if (st) st.textContent = "自动启动失败：" + msg;
     });
-    window.runtime.EventsOn("python:log", (line) => {
-      const logs = $("#pythonLogs");
-      logs.classList.remove("hidden");
-      logs.textContent += line + "\n";
-      logs.scrollTop = logs.scrollHeight;
+    window.runtime.EventsOn("env:log", (line) => {
+      for (const id of ["#pythonLogs", "#rInstallLogs"]) {
+        const logs = $(id);
+        if (logs) {
+          logs.classList.remove("hidden");
+          logs.textContent += line + "\n";
+          logs.scrollTop = logs.scrollHeight;
+        }
+      }
+    });
+    window.runtime.EventsOn("r:output", (payload) => {
+      if (!payload) return;
+      if (payload.stream === "stderr") termAppend(payload.text + "\n", "term-stderr");
+      else termAppend(payload.text + "\n", "");
+    });
+    window.runtime.EventsOn("mcp:auto-attached", () => {
+      refreshMCPStatus().catch(() => {});
     });
   }
 }
@@ -655,29 +744,32 @@ function renderPgAnalysis() {
 function fillPgDataFiles() {
   const taskName = $("#pgTask").value;
   const t = pg.tasks.find((x) => x.name === taskName);
-  const sel = $("#pgDataFile");
-  sel.innerHTML = "";
-  const o0 = document.createElement("option");
-  o0.value = ""; o0.textContent = "（未指定）";
-  sel.appendChild(o0);
+  const box = $("#pgDataFiles");
+  if (!box) return;
+  const prev = new Set(Array.from(box.querySelectorAll("input[type=checkbox]:checked")).map((x) => x.value));
+  box.innerHTML = "";
   if (t) {
     for (const f of t.files) {
       const name = f.name.split("/").pop();
       if (["xlsx", "xls", "csv", "txt", "tsv", "json"].includes((f.ext || "").toLowerCase())) {
-        const o = document.createElement("option");
-        o.value = name; o.textContent = name;
-        sel.appendChild(o);
+        const id = "pgdf_" + Math.random().toString(36).slice(2, 8);
+        const label = document.createElement("label");
+        label.className = "check-item";
+        label.innerHTML = `<input type="checkbox" id="${id}" value="${esc(name)}" ${prev.has(name) ? "checked" : ""}/><span>${esc(name)}</span>`;
+        box.appendChild(label);
       }
     }
   }
-  sel.onchange = () => generatePrompt();
+  if (!box.children.length) {
+    box.innerHTML = `<span class="muted">该任务下未发现数据文件（xlsx/csv/txt/tsv/json）</span>`;
+  }
 }
 
 async function generatePrompt() {
   try {
     const req = {
       taskName: $("#pgTask").value || "",
-      dataFile: $("#pgDataFile").value || "",
+      dataFiles: Array.from(document.querySelectorAll("#pgDataFiles input[type=checkbox]:checked")).map((x) => x.value),
       outputs: Array.from(pg.selectedOutputs),
       analysis: pg.analysis || "",
       extra: $("#pgExtra").value || "",

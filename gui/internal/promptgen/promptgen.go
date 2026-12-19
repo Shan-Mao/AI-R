@@ -1,7 +1,8 @@
 // Package promptgen 生成面向初学者的中文“预制工作提示”，用于粘贴到支持 MCP 的
 // AI agent 中，指引其按 AI-R 项目约定完成一次 R 数据分析任务。
 //
-// 生成的提示只通过任务名与数据文件名引用任务，不包含任何绝对磁盘路径。
+// 生成的提示只通过任务名与数据文件名引用任务，不包含任何绝对磁盘路径；
+// 规则来源为用户项目根目录的 AGENTS.md（唯一约定来源）。
 package promptgen
 
 import (
@@ -13,8 +14,8 @@ import (
 type Request struct {
 	// TaskName 是任务文件夹名（working_place 下的子文件夹），例如 "卫生系统人员统计"。
 	TaskName string `json:"taskName"`
-	// DataFile 是任务文件夹内的数据文件名，例如 "卫生系统人员统计.xlsx"；可为空。
-	DataFile string `json:"dataFile"`
+	// DataFiles 是任务文件夹内的数据文件名（可多选：多选的数据文件用顿号/分号列出）。
+	DataFiles []string `json:"dataFiles"`
 	// Outputs 是选定的输出格式标签，例如 "森林图"、"柱状图"；可包含自定义条目。
 	Outputs []string `json:"outputs"`
 	// Analysis 是分析类型预设："描述性统计" | "差异检验/回归" | "数据清洗" | "自定义" | ""。
@@ -44,8 +45,8 @@ var analysisGuides = map[string]string{
 // 提示中不会出现绝对磁盘路径，任务仅通过任务名与数据文件名引用。
 func Build(req Request) string {
 	task := cleanName(req.TaskName)
-	data := cleanName(req.DataFile)
-	outputs := cleanOutputs(req.Outputs)
+	dataFiles := cleanOutputs(req.DataFiles, true)
+	outputs := cleanOutputs(req.Outputs, false)
 	analysis := strings.TrimSpace(req.Analysis)
 	extra := strings.TrimSpace(req.Extra)
 
@@ -54,7 +55,7 @@ func Build(req Request) string {
 	b.WriteString("你是一名严谨的 R 数据分析助手。请按下面的“预制工作提示”完成一次数据分析任务，并用中文交付结果。\n\n")
 
 	b.WriteString("## 角色与总则\n")
-	b.WriteString("- 你正在 AI-R 工作区中工作，请严格遵循项目根目录 AGENTS.md 中的工作约定；若无法读取该文件，也请按本提示列出的流程执行。\n")
+	b.WriteString("- 你正在 AI-R 工作区中工作，工作约定以项目根目录的 AGENTS.md 为准（唯一事实来源）；若无法读取该文件，也请按本提示列出的流程执行。\n")
 	b.WriteString("- 所有 R 脚本一律通过 AI-R MCP 的 run_r 工具运行（run_r(script_path, timeout=300)），不要绕过 MCP 直接调用 Rscript。\n")
 	b.WriteString("- 不要臆造数据、变量名或结果；遇到缺失或歧义时先说明假设，必要时先向用户确认。\n\n")
 
@@ -65,8 +66,11 @@ func Build(req Request) string {
 	} else {
 		b.WriteString("- 任务名：未指定（请先向用户确认任务名，再在 working_place/ 下使用同名任务文件夹）\n")
 	}
-	if data != "" {
-		fmt.Fprintf(&b, "- 数据文件：%s（位于上述任务文件夹内）\n", data)
+	if len(dataFiles) > 0 {
+		fmt.Fprintf(&b, "- 数据文件（%d 个，位于上述任务文件夹内）：\n", len(dataFiles))
+		for _, f := range dataFiles {
+			fmt.Fprintf(&b, "  - %s\n", f)
+		}
 	} else {
 		b.WriteString("- 数据文件：未指定（请在任务文件夹内查找数据文件；若存在多个文件或无法判断，先询问用户，不要猜测）\n")
 	}
@@ -136,13 +140,21 @@ func cleanName(s string) string {
 	return strings.TrimSpace(s)
 }
 
-func cleanOutputs(in []string) []string {
+// cleanOutputs 清洗字符串列表：去空白、去重；keepOrder。仅数据文件名时 cleaned 会做 path 取末级。
+func cleanOutputs(in []string, isFileName bool) []string {
 	out := make([]string, 0, len(in))
+	seen := map[string]bool{}
 	for _, s := range in {
-		s = strings.TrimSpace(s)
-		if s != "" {
-			out = append(out, s)
+		if isFileName {
+			s = cleanName(s)
+		} else {
+			s = strings.TrimSpace(s)
 		}
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
 	}
 	return out
 }

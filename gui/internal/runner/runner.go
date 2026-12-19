@@ -8,10 +8,10 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
+	"air-gui/internal/renv"
 	"air-gui/internal/winproc"
 	"air-gui/internal/workspace"
 )
@@ -33,31 +33,10 @@ type Result struct {
 
 // ResolveRscript returns the Rscript executable to use.
 func ResolveRscript(override string) (string, error) {
-	if s := strings.TrimSpace(override); s != "" {
-		return s, nil
-	}
-	if s := strings.TrimSpace(os.Getenv("RSCRIPT_PATH")); s != "" {
-		return s, nil
-	}
-	if p, err := exec.LookPath("Rscript"); err == nil {
+	if p := renv.ResolveRscript(override); p != "" {
 		return p, nil
 	}
-	// common Windows install locations when PATH is incomplete (GUI launched from Explorer)
-	candidates := []string{
-		`C:\Program Files\R\R-4.6.1\bin\Rscript.exe`,
-		`C:\Program Files\R\R-4.5.0\bin\Rscript.exe`,
-		`C:\Program Files\R\R-4.4.0\bin\Rscript.exe`,
-	}
-	for _, c := range candidates {
-		if _, err := os.Stat(c); err == nil {
-			return c, nil
-		}
-	}
-	// scan C:\Program Files\R\R-*
-	if m, _ := filepath.Glob(`C:\Program Files\R\R-*\bin\Rscript.exe`); len(m) > 0 {
-		return m[len(m)-1], nil
-	}
-	return "", errors.New("找不到 Rscript：请把 R 的 bin 目录加入 PATH，或在设置中指定 Rscript 路径")
+	return "", errors.New("找不到 Rscript：请安装 R（或在设置中指定 Rscript 路径；也可把 R 的 bin 目录加入 PATH）")
 }
 
 // buildEnv returns the child environment. LC_CTYPE/LC_ALL/LANG are removed to

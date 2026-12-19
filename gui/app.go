@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -16,8 +17,10 @@ import (
 	"air-gui/internal/mcpservice"
 	"air-gui/internal/promptgen"
 	"air-gui/internal/pythonenv"
+	"air-gui/internal/renv"
 	"air-gui/internal/runner"
 	"air-gui/internal/settings"
+	"air-gui/internal/tray"
 	"air-gui/internal/updater"
 	"air-gui/internal/winproc"
 	"air-gui/internal/workspace"
@@ -30,6 +33,7 @@ type App struct {
 	root     string
 	cfg      settings.Settings
 	mcp      *mcpservice.Service
+	tr       *tray.Tray
 	quitting atomic.Bool
 }
 
@@ -41,10 +45,24 @@ func NewApp() *App {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.initRoot()
-	// Auto-start the MCP service on launch (best effort; failures are reported
-	// in the UI's 接入 Agent page instead of blocking startup).
+	// System tray icon (minimize-to-tray support; click = restore window).
+	a.startTray()
+	// Auto-start the MCP service on launch: first try to adopt a detached
+	// server from a previous run (pid file); otherwise start it only when the
+	// Python env is ready; otherwise silently skip (no UI hang, no error popup).
 	go func() {
 		if a.mcp.Running() {
+			return
+		}
+		if a.mcp.Attach(a.root, 400*time.Millisecond) {
+			if a.ctx != nil {
+				wailsruntime.EventsEmit(a.ctx, "mcp:auto-attached")
+			}
+			return
+		}
+		st := pythonenv.Detect(a.root, a.cfg.PythonPath)
+		if !st.DepsOK || (st.VenvPython == "" && st.SystemPython == "") {
+			// python / .venv not ready: skip silently (user can configure in Settings → 环境设置)
 			return
 		}
 		if _, err := a.StartMCP(); err != nil {
@@ -53,6 +71,15 @@ func (a *App) startup(ctx context.Context) {
 			}
 		}
 	}()
+}
+
+// startTray creates the system tray icon.
+func (a *App) startTray() {
+	iconBytes, _ := assets.ReadFile("frontend/appicon.ico")
+	a.tr = tray.Start(iconBytes, "AI-R", tray.Callbacks{
+		OnShow: func() { a.ShowWindow() },
+		OnExit: func() { a.ExitApp() },
+	})
 }
 
 // beforeClose is invoked by Wails when the window close button is clicked.
@@ -126,6 +153,7 @@ type State struct {
 	Version     string            `json:"version"`
 	Settings    settings.Settings `json:"settings"`
 	Python      pythonenv.Status  `json:"python"`
+	R           renv.Status       `json:"r"`
 	HasCore     bool              `json:"hasCore"`
 	WorkingPlace bool             `json:"workingPlace"`
 }
@@ -137,6 +165,7 @@ func (a *App) GetState() State {
 		Version:   updater.Version,
 		Settings:  a.cfg,
 		Python:    pythonenv.Detect(a.root, a.cfg.PythonPath),
+		R:         renv.Detect(a.cfg.RscriptPath),
 	}
 	_, err := os.Stat(filepath.Join(a.root, "core", "mcp_server.py"))
 	st.HasCore = err == nil
@@ -256,17 +285,40 @@ func (a *App) AllScripts() ([]string, error) {
 // R runner
 // ---------------------------------------------------------------------------
 
+// RunScript runs an R script with live output streamed via the "r:output"
+// event (payload: {"stream":"stdout|stderr","text":"..."}).
 func (a *App) RunScript(scriptRel string, timeout int) runner.Result {
-	return runner.Run(a.root, scriptRel, timeout, a.cfg.RscriptPath)
+	res := runner.RunStream(a.root, scriptRel, timeout, a.cfg.RscriptPath, func(stream, text string) {
+		if a.ctx != nil {
+			wailsruntime.EventsEmit(a.ctx, "r:output", map[string]string{"stream": stream, "text": text})
+		}
+	})
+	return res
 }
 
 // DetectR returns the resolved Rscript path or an error message.
-func (a *App) DetectR() map[string]any {
-	p, err := runner.ResolveRscript(a.cfg.RscriptPath)
-	if err != nil {
-		return map[string]any{"ok": false, "error": err.Error()}
+func (a *App) DetectR() renv.Status {
+	return renv.Detect(a.cfg.RscriptPath)
+}
+
+// InstallR runs winget to install R and streams log lines via "env:log".
+func (a *App) InstallR() (renv.Status, error) {
+	log := func(line string) {
+		if a.ctx != nil {
+			wailsruntime.EventsEmit(a.ctx, "env:log", line)
+		}
 	}
-	return map[string]any{"ok": true, "path": p}
+	if err := renv.InstallRViaWinget(log); err != nil {
+		return renv.Detect(a.cfg.RscriptPath), err
+	}
+	return renv.Detect(a.cfg.RscriptPath), nil
+}
+
+// OpenRDownload opens the CRAN download page.
+func (a *App) OpenRDownload() {
+	if a.ctx != nil {
+		wailsruntime.BrowserOpenURL(a.ctx, renv.DownloadURL)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -281,7 +333,7 @@ func (a *App) DetectPython() pythonenv.Status {
 func (a *App) SetupVenv() (pythonenv.Status, error) {
 	log := func(line string) {
 		if a.ctx != nil {
-			wailsruntime.EventsEmit(a.ctx, "python:log", line)
+			wailsruntime.EventsEmit(a.ctx, "env:log", line)
 		}
 	}
 	st := pythonenv.Detect(a.root, a.cfg.PythonPath)
@@ -295,7 +347,7 @@ func (a *App) SetupVenv() (pythonenv.Status, error) {
 func (a *App) InstallPython() (pythonenv.Status, error) {
 	log := func(line string) {
 		if a.ctx != nil {
-			wailsruntime.EventsEmit(a.ctx, "python:log", line)
+			wailsruntime.EventsEmit(a.ctx, "env:log", line)
 		}
 	}
 	if err := pythonenv.InstallPythonViaWinget(log); err != nil {
@@ -452,11 +504,17 @@ func (a *App) HideWindowToTray() {
 	if a.ctx != nil {
 		wailsruntime.WindowHide(a.ctx)
 	}
+	if a.tr != nil {
+		a.tr.Notify("AI-R", "AI-R 仍在后台运行（MCP 服务未关闭），点击托盘图标可恢复窗口。")
+	}
 }
 
 // ExitApp stops the MCP service and quits the application fully.
 func (a *App) ExitApp() {
 	a.quitting.Store(true)
+	if a.tr != nil {
+		a.tr.Stop()
+	}
 	_ = a.mcp.Stop()
 	if a.ctx != nil {
 		wailsruntime.Quit(a.ctx)

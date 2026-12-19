@@ -403,3 +403,46 @@ select { max-width: 520px; flex: 1; }
   .root-box .label { display: none; }
   .file-table th:nth-child(4), .file-table td:nth-child(4) { display: none; }
 }
+
+/* ---------------- SVG icons (replacing emoji) ---------------- */
+.ico-svg { width: 16px; height: 16px; vertical-align: -3px; flex-shrink: 0; }
+.nav-item .ico { display: inline-flex; align-items: center; justify-content: center; width: 18px; }
+.file-svg { width: 15px; height: 15px; vertical-align: -3px; color: var(--text-2); }
+.btn .ico-svg { width: 13px; height: 13px; vertical-align: -2px; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; }
+.icon-btn .ico-svg { width: 16px; height: 16px; vertical-align: 0; }
+
+/* ---------------- R output terminal ---------------- */
+.terminal { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--code-bg); flex: 1; min-height: 260px; }
+.terminal-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; background: var(--bg-3); border-bottom: 1px solid var(--border); }
+.terminal-title { font-size: 12px; color: var(--text-2); font-weight: 600; letter-spacing: .02em; }
+.terminal-body {
+  margin: 0; padding: 10px 12px; font-size: 12px; line-height: 1.55;
+  font-family: Consolas, "Cascadia Mono", "Courier New", monospace;
+  white-space: pre-wrap; word-break: break-word;
+  flex: 1; overflow: auto; max-height: 46vh; min-height: 180px;
+  background: #0f1218; color: #d6deeb;
+}
+[data-theme="light"] .terminal-body { background: #12161f; color: #d6deeb; }
+.terminal-body .term-prompt { color: #7ea6ff; }
+.terminal-body .term-stderr { color: #ff8a80; }
+
+/* ---------------- Env settings status ---------------- */
+.env-ok { color: var(--ok); font-weight: 600; }
+.env-warn { color: var(--warn); font-weight: 600; }
+
+/* ---------------- Multi-select checkboxes (prompt modal) ---------------- */
+.check-group { display: flex; flex-wrap: wrap; gap: 6px 14px; max-height: 110px; overflow: auto; padding: 4px 2px; }
+.check-item { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; color: var(--text); }
+.check-item input { accent-color: var(--accent); }
+.check-item span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+
+/* ---------------- Narrow window: ensure stacked file list / preview ---------------- */
+@media (max-width: 860px) {
+  .files-layout { display: flex; flex-direction: column !important; }
+  .file-detail-pane { display: flex; flex-direction: column; }
+  .file-detail-body { display: flex; flex-direction: column !important; }
+  .file-table-wrap { max-height: 36vh; flex: 0 1 auto; }
+  .preview-pane { flex: 1 1 auto; min-height: 140px; }
+  .run-card .terminal-body { max-height: 52vh; }
+}
