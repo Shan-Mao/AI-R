@@ -134,6 +134,7 @@ async function init() {
   bindEvents();
   refreshRStatus().catch(() => {});
   refreshPythonStatus().catch(() => {});
+  setupSplitters();
 }
 
 /* ---------------- tasks / files ---------------- */
@@ -801,6 +802,108 @@ function showCloseDialog() {
   list.appendChild(mkBtn("完全退出", "停止 MCP 服务并退出 AI-R。", "danger-outline", () => call("ExitApp")));
   ac.appendChild(list);
   $("#modalMask").classList.remove("hidden");
+}
+
+
+/* ---------------- draggable splitters ---------------- */
+const splitState = { taskW: null, taskH: null, detailW: null, detailH: null };
+
+function _isColumn(parent) {
+  return getComputedStyle(parent).flexDirection === "column";
+}
+
+// Generic splitter: separates prev sibling and next sibling inside `parent`.
+// Horizontal parent (row) => horizontal drag adjusting prev width
+// Column parent => vertical drag adjusting prev height
+function initSplitter(splitter, parent, prev, next, opts) {
+  if (!splitter || !parent || !prev || !next) return;
+  const MIN = 90;
+  let dragging = false, startPos = 0, startSize = 0, startNextSize = 0, column = false;
+
+  const onDown = (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    dragging = true;
+    column = _isColumn(parent);
+    splitter.classList.add(column ? "h" : "v");
+    splitter.classList.add("dragging");
+    startPos = column ? e.clientY : e.clientX;
+    const prevRect = prev.getBoundingClientRect();
+    const nextRect = next.getBoundingClientRect();
+    startSize = column ? prevRect.height : prevRect.width;
+    startNextSize = column ? nextRect.height : nextRect.width;
+    document.body.style.cursor = column ? "row-resize" : "col-resize";
+    document.body.style.userSelect = "none";
+    try { splitter.setPointerCapture(e.pointerId); } catch (_) {}
+    e.preventDefault();
+  };
+
+  const onMove = (e) => {
+    if (!dragging) return;
+    const pos = column ? e.clientY : e.clientX;
+    const delta = pos - startPos;
+    const total = startSize + startNextSize;
+    const maxPrev = Math.max(MIN, total - MIN);
+    let newSize = Math.min(maxPrev, Math.max(MIN, startSize + delta));
+    if (column) {
+      prev.style.height = newSize + "px";
+      prev.style.flex = "0 0 auto";
+    } else {
+      prev.style.width = newSize + "px";
+      prev.style.flex = "0 0 auto";
+    }
+    if (opts && opts.onChange) opts.onChange(newSize);
+  };
+
+  const onUp = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    splitter.classList.remove("dragging");
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+    try { splitter.releasePointerCapture(e.pointerId); } catch (_) {}
+    if (opts && opts.onEnd) opts.onEnd();
+  };
+
+  splitter.addEventListener("pointerdown", onDown);
+  splitter.addEventListener("pointermove", onMove);
+  splitter.addEventListener("pointerup", onUp);
+  splitter.addEventListener("pointercancel", onUp);
+
+  // double-click: reset this splitter
+  splitter.addEventListener("dblclick", () => {
+    prev.style.width = ""; prev.style.height = ""; prev.style.flex = "";
+    next.style.width = ""; next.style.height = ""; next.style.flex = "";
+    if (opts && opts.onReset) opts.onReset();
+  });
+}
+
+function syncSplitterClasses() {
+  const pairs = [
+    ["#splitTasks", ".files-layout"],
+    ["#splitDetail", ".file-detail-body"],
+  ];
+  for (const [sel, parentSel] of pairs) {
+    const sp = $(sel), parent = $(parentSel);
+    if (!sp || !parent) continue;
+    const col = getComputedStyle(parent).flexDirection === "column";
+    sp.classList.toggle("h", col);
+    sp.classList.toggle("v", !col);
+  }
+}
+
+function setupSplitters() {
+  const filesLayout = document.querySelector(".files-layout");
+  const taskPane = document.querySelector(".task-list-pane");
+  const detailPane = document.querySelector(".file-detail-pane");
+  const detailBody = document.querySelector(".file-detail-body");
+  const tableWrap = document.querySelector(".file-table-wrap");
+  const previewPane = document.querySelector("#previewPane");
+
+  initSplitter($("#splitTasks"), filesLayout, taskPane, detailPane);
+  initSplitter($("#splitDetail"), detailBody, tableWrap, previewPane);
+  syncSplitterClasses();
+  window.addEventListener("resize", syncSplitterClasses);
 }
 
 window.addEventListener("DOMContentLoaded", init);

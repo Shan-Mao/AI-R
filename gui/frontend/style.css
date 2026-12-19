@@ -442,3 +442,17 @@ select { max-width: 520px; flex: 1; }
 .check-item { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; color: var(--text); }
 .check-item input { accent-color: var(--accent); }
 .check-item span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+
+/* ---------------- Draggable splitters (invisible: no visible line/grip) ---------------- */
+.splitter {
+  flex: 0 0 12px; position: relative; background: transparent; border: none;
+  touch-action: none; user-select: none;
+}
+.splitter::after { content: none; } /* no visible line or grip */
+.splitter.v { cursor: col-resize; }
+.splitter.h { cursor: row-resize; }
+.splitter:hover, .splitter.dragging { background: transparent; }
+/* keep panes from collapsing too far when dragged */
+.task-list-pane, .file-table-wrap, .preview-pane { min-width: 0; min-height: 0; }
+.files-layout { gap: 0; }
+.file-detail-body { gap: 0; }
