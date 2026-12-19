@@ -2,10 +2,13 @@
 	"servers": {
 		"AI-R": {
 			"type": "stdio",
-			"command": "C:\\E\\AI-R\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}/.venv/Scripts/python.exe",
 			"args": [
-				"C:\\E\\AI-R\\mcp_server.py"
-			]
+				"${workspaceFolder}/mcp_server.py"
+			],
+			"env": {
+				"AI_R_HOME": "${workspaceFolder}"
+			}
 		}
 	},
 	"inputs": []

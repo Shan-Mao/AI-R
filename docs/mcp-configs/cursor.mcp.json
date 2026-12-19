@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "AI-R": {
+      "command": "<PROJECT_DIR>/.venv/Scripts/python.exe",
+      "args": ["<PROJECT_DIR>/mcp_server.py"],
+      "env": {
+        "AI_R_HOME": "<PROJECT_DIR>"
+      }
+    }
+  }
+}

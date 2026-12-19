@@ -1,0 +1,99 @@
+# AGENTS.md — AI-R 项目工作约定（所有 agent 共享）
+
+> 这是本项目**唯一的事实来源**，适用于接入本项目的所有 agent 与工具（Claude Code、Codex、Cursor、VS Code/Copilot、Cline、Zed 等）。
+> 修改本文件 = 修改以后所有任务与所有 agent 的默认工作方式。
+
+## 项目定位
+
+`AI-R` 是一个用 R 脚本处理数据/文本文件的个人工作区。项目根目录不是固定路径：由环境变量 `AI_R_HOME` 指定，未设置时为项目文件所在目录（MCP 服务端会自动推导）。
+
+运行 R 一律通过以下任一入口（等价于 `Rscript <脚本路径>`，且都以项目根目录为工作目录）：
+
+- MCP 工具 `run_r(script_path, timeout=300)`（推荐；任何支持 MCP 的 agent 均可接入）
+- 命令行：`python r_runner.py <脚本路径> [--timeout 秒]`
+
+## 目录结构约定
+
+| 目录 | 用途 |
+|---|---|
+| 项目根目录（`AI_R_HOME`，含本文件） | 只放**待分派的原始文件**以及运行环境、约定文件 |
+| `working_place/`（工作区） | 所有被处理文件的正式归档区：**一个任务 = 一个子文件夹**，源文件 + R 脚本 + 全部产出集中存放 |
+| `working_place/<文件主名>/` | 单个任务的归档区 |
+
+## 核心管理规则（对某个文件下达处理/分析指令时，必须遵守）
+
+**R1 建文件夹**
+在 `working_place/` 下建立与"该文件主名"同名的子文件夹。
+- 文件夹名 = 原文件名去掉最后一级扩展名。
+  例：`material_list_2026-05-15_15.34.37.txt` → `working_place/material_list_2026-05-15_15.34.37/`
+- 该子文件夹**已存在则直接复用**，不重复创建、不重命名。
+
+**R2 移入原文件**
+把原文件从当前位置（通常在项目根目录）**移动（mv），不是复制**到 R1 的子文件夹内。
+- 原文件若已经在 `working_place/` 的某个子文件夹内，则跳过本步，不再移动。
+
+**R3 脚本与产出同目录**
+与该文件相关的**所有 R 脚本**和**所有产出**一律写入 R1 的同一个子文件夹。
+- R 脚本命名：`<文件主名>_analysis.R`；同任务多个脚本按用途加后缀，如 `<文件主名>_clean.R`、`<文件主名>_chart.R`。
+- 产出命名沿用源文件主名以便辨识，如 `<文件主名>_结果.xlsx`、`<文件主名>_chart.png`。
+
+**R4 路径只依赖项目根（可移植，新任务必须遵守）**
+- 新任务的 R 脚本**禁止写死绝对路径**（例如 `c:/E/AI-R/...`）。
+- 脚本工作目录固定为项目根目录（`run_r` 与 `r_runner.py` 都强制如此），因此可直接写相对路径，或在 R 中拼接项目根：
+
+  ```r
+  root   <- Sys.getenv("AI_R_HOME")                       # 项目根，服务已导出
+  folder <- file.path(root, "working_place", "<文件主名>")  # 该任务子文件夹
+  fin    <- file.path(folder, "<源文件全名>")
+  fout   <- file.path(folder, "<文件主名>_结果.xlsx")
+  ```
+
+- 可以使用正斜杠 `/`；文件名与路径可含中文、空格、括号等字符。
+
+## 执行流程（收到"对某文件 X 进行处理"类指令时，按序执行）
+
+1. 定位 X 的当前路径；若不存在，先向用户确认文件位置，不要臆造。
+2. 若 X 不在 `working_place/` 内：按 R1 在 `working_place/` 建（或复用）同主名子文件夹，按 R2 将 X 移入。
+3. 在该子文件夹内按 R3、R4 新建/修改 R 脚本，把输入读取与输出写入都指向该子文件夹。
+   - 脚本保存为 **UTF-8**（No BOM 已在本环境验证可用；若你的编辑器习惯带 BOM，请用 `encoding="utf-8"` 写入）。
+4. 用 `run_r`（或 `python r_runner.py <相对路径>`）运行脚本，核对 `stdout`、`stderr` 与退出代码；超时默认 300 秒，可按需传 `timeout`。
+5. 交付时用最终路径说明结果，路径应都在 `working_place/<文件主名>/` 下。
+
+## 处理"已归档任务"的后续指令
+
+当指令针对的文件已经位于 `working_place/` 某个子文件夹内时：
+- 不移动文件、不改文件夹名，直接在**原子文件夹内**增改脚本、写入新增产出；
+- 既有脚本内的路径若沿用旧写法（绝对路径），按"历史脚本不修改"原则保持原样；**新写入的脚本**仍按 R4 使用相对路径 / `AI_R_HOME`。
+
+## 历史遗留（不修改）
+
+- `working_place/materail_list/`（目录名为历史拼写错误，与源文件名 `material_list...` 不一致）以及 `working_place/P020261109323821273144(CPI)/`、`working_place/卫生系统人员统计/` 中的现有文件**全部保持原样**，不要为了套用命名规则而改名、移动或修改。
+- 这些历史 R 脚本内可能仍含旧绝对路径 `c:/E/AI-R/...`；它们不是新任务的模板，也不需要修正。
+
+## 通过 MCP 接入（任何 agent）
+
+服务端 `mcp_server.py` 提供两个工具：
+
+| 工具 | 说明 |
+|---|---|
+| `run_r(script_path, timeout=300)` | 运行**项目目录内**的 R 脚本。`script_path` 可相对项目根目录，或为项目内绝对路径；项目外路径（`../`、绝对外路径等）会被拒绝。返回结构化结果：`ok`、`exit_code`、`stdout`、`stderr`、`timed_out`、`duration_ms`、`script_path`、`cwd`、`error`。 |
+| `list_tasks()` | 只读列出 `working_place/` 下的任务目录及文件概览（名称、相对路径、文件数、文件清单、大小、修改时间）。 |
+
+传输方式：
+- `stdio`（默认）：本地客户端拉起 `python mcp_server.py`。
+- `streamable-http`：`python mcp_server.py --transport streamable-http --host 127.0.0.1 --port 8765`，端点 `/mcp`；如设置环境变量 `AI_R_TOKEN`，请求需带 `Authorization: Bearer <token>`。
+
+本文件中的规则同时通过 MCP `instructions` 下发给接入的 agent，因此即使客户端不自动读取 `AGENTS.md`，agent 也能获得工作流摘要。
+
+## 环境变量
+
+| 变量 | 作用 |
+|---|---|
+| `AI_R_HOME` | 项目根目录；未设置时自动推导为 `r_runner.py` / `mcp_server.py` 所在目录。服务端运行 R 时会把它导出给子进程，供脚本读取。 |
+| `RSCRIPT_PATH` | 指定 `Rscript` 可执行文件；未设置时在 `PATH` 中查找 `Rscript`。 |
+| `AI_R_TOKEN` | 仅 HTTP 模式：设置后要求 `Authorization: Bearer <AI_R_TOKEN>`。 |
+| `AI_R_TRANSPORT` / `AI_R_HOST` / `AI_R_PORT` / `AI_R_HTTP_PATH` | 可选，作为对应 CLI 参数的默认值。 |
+
+## 修改约定
+
+直接编辑 `AGENTS.md`。`CLAUDE.md` 只是指向本文件的入口，不要在两处各写一份规则。

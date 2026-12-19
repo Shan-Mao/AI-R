@@ -1,0 +1,9 @@
+{
+  "_comment": "Generic stdio MCP client template. Replace <PROJECT_DIR> with the absolute project path; on macOS/Linux use <PROJECT_DIR>/.venv/bin/python.",
+  "command": "<PROJECT_DIR>/.venv/Scripts/python.exe",
+  "args": ["<PROJECT_DIR>/mcp_server.py"],
+  "env": {
+    "AI_R_HOME": "<PROJECT_DIR>",
+    "RSCRIPT_PATH": "Rscript"
+  }
+}
