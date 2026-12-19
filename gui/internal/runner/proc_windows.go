@@ -10,6 +10,7 @@ import (
 // configureProcessTree sets the child in its own process group and hides the
 // console window; the process-tree kill happens in killTree.
 func configureProcessTree(cmd *exec.Cmd) {
+	// CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW (no console flash)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x200 | 0x08000000}
 }
 
@@ -19,6 +20,7 @@ func killTree(cmd *exec.Cmd) {
 		return
 	}
 	kill := exec.Command("taskkill", "/F", "/T", "/PID", itoa(cmd.Process.Pid))
+	hideConsole(kill)
 	_ = kill.Run()
 	if cmd.Process != nil {
 		_ = cmd.Process.Kill()
@@ -42,4 +44,9 @@ func itoa(n int) string {
 		buf = append([]byte{'-'}, buf...)
 	}
 	return string(buf)
+}
+
+// hideConsole sets CREATE_NO_WINDOW so taskkill does not flash a console.
+func hideConsole(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000, HideWindow: true}
 }

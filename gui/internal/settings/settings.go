@@ -34,7 +34,7 @@ func Defaults() Settings {
 	return Settings{
 		Theme:        "system",
 		Accent:       "#2f6fed",
-		MCPTransport: "stdio",
+		MCPTransport: "streamable-http",
 		MCPPort:      8765,
 	}
 }
@@ -87,7 +87,7 @@ func normalize(s *Settings) {
 		s.Theme = "system"
 	}
 	if s.MCPTransport != "stdio" && s.MCPTransport != "streamable-http" {
-		s.MCPTransport = "stdio"
+		s.MCPTransport = "streamable-http"
 	}
 	if s.MCPPort <= 0 || s.MCPPort > 65535 {
 		s.MCPPort = 8765

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"air-gui/internal/winproc"
 	"air-gui/internal/workspace"
 )
 
@@ -105,6 +106,7 @@ func Run(root, scriptRel string, timeout int, rscriptOverride string) Result {
 	}
 
 	cmd := exec.Command(rscript, abs)
+	winproc.HideWindow(cmd)
 	cmd.Dir = root
 	cmd.Env = buildEnv(root)
 	var stdout, stderr bytes.Buffer

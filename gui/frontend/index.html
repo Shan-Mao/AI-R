@@ -46,7 +46,7 @@
         <div class="files-layout">
           <div class="task-list-pane">
             <div class="pane-head">
-              <span>任务（working_place）</span>
+              <span>任务列表</span>
               <div class="pane-head-actions">
                 <button class="btn ghost small" id="btnNewTask" title="新建任务文件夹">＋ 新任务</button>
                 <button class="btn ghost small" id="btnRefreshTasks" title="刷新">⟳</button>
@@ -77,6 +77,11 @@
               </div>
             </div>
           </div>
+        </div>
+        <div class="files-footer">
+          <span class="footer-hint" id="filesAutoHint"></span>
+          <button class="btn ghost small" id="btnRefreshFiles" title="刷新文件列表">⟳ 刷新文件</button>
+          <button class="btn primary" id="btnPromptGen" title="通过模板化语言生成AI工作提示词，提升效率">生成AI提示词</button>
         </div>
       </section>
 
@@ -242,6 +247,42 @@
       <div class="modal-title" id="modalTitle"></div>
       <div class="modal-body" id="modalBody"></div>
       <div class="modal-actions" id="modalActions"></div>
+    </div>
+  </div>
+  <div class="modal-mask hidden" id="promptMask">
+    <div class="modal prompt-modal">
+      <div class="modal-title">生成 AI 工作提示词</div>
+      <div class="prompt-form">
+        <div class="prompt-field">
+          <label>任务（自动读取）</label>
+          <select id="pgTask"></select>
+        </div>
+        <div class="prompt-field">
+          <label>数据文件（该任务文件夹内）</label>
+          <select id="pgDataFile"></select>
+        </div>
+        <div class="prompt-field">
+          <label>输出形式（可多选；可直接输入自定义标签）</label>
+          <div class="tag-group" id="pgOutputs"></div>
+        </div>
+        <div class="prompt-field">
+          <label>分析任务预设</label>
+          <div class="tag-group" id="pgAnalysis"></div>
+        </div>
+        <div class="prompt-field">
+          <label>附加要求（可选）</label>
+          <textarea class="textarea" id="pgExtra" placeholder="例如：按年份分组比较；图表使用中文标注；保留完整结果表…"></textarea>
+        </div>
+        <div class="prompt-field">
+          <label>生成结果</label>
+          <pre class="prompt-output" id="pgOutput"></pre>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn ghost" id="pgClose">关闭</button>
+        <button class="btn ghost" id="pgRegenerate">重新生成</button>
+        <button class="btn primary" id="pgCopy">复制提示词</button>
+      </div>
     </div>
   </div>
   <div id="toast" class="toast hidden"></div>

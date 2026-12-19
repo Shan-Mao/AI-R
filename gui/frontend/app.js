@@ -114,10 +114,12 @@ async function init() {
   state.version = st.version;
   state.settings = st.settings;
   state.python = st.python;
-  $("#rootPath").textContent = st.root || "(未找到)";
+  $("#rootPath").textContent = st.root ? st.root.split(/[\\/]/).filter(Boolean).pop() : "(未找到)";
+  $("#rootPath").title = st.root || "";
   $("#versionPill").textContent = "v" + st.version;
   $("#aboutVersion").textContent = st.version;
-  $("#aboutRoot").textContent = st.root;
+  $("#aboutRoot").textContent = st.root ? st.root.split(/[\\/]/).filter(Boolean).pop() : "-";
+  $("#aboutRoot").title = st.root || "";
   applyTheme(st.settings.theme || "system", st.settings.accent || "#2f6fed");
   fillSettingsForm(st.settings);
   await refreshTasks();
@@ -126,8 +128,16 @@ async function init() {
 }
 
 /* ---------------- tasks / files ---------------- */
-async function refreshTasks() {
+let __tasksSig = "";
+function tasksSignature(tasks) {
+  return tasks.map((t) => t.name + ":" + t.fileCount + ":" + t.files.map((f) => f.name + ":" + f.size + ":" + f.modified).join(",")).join("|");
+}
+
+async function refreshTasks(force) {
   state.tasks = await call("ListTasks");
+  const sig = tasksSignature(state.tasks);
+  if (!force && sig === __tasksSig) return false; // nothing changed: keep UI stable
+  __tasksSig = sig;
   const list = $("#taskList");
   list.innerHTML = "";
   for (const t of state.tasks) {
@@ -142,6 +152,19 @@ async function refreshTasks() {
   else if (state.selectedTask) {
     const t = state.tasks.find((x) => x.name === state.selectedTask);
     if (t) renderTaskDetail(t);
+    else if (state.tasks.length) { state.selectedTask = state.tasks[0].name; selectTask(state.tasks[0].name); }
+  }
+  return true;
+}
+
+async function refreshFiles(showToast) {
+  const btn = $("#btnRefreshFiles");
+  if (btn) { btn.disabled = true; btn.textContent = "⟳ 刷新中…"; }
+  try {
+    const changed = await refreshTasks(true);
+    if (showToast) toast(changed ? "已刷新文件列表" : "文件列表已是最新");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "⟳ 刷新文件"; }
   }
 }
 
@@ -222,14 +245,14 @@ async function previewFile(rel, f) {
   if (f.kind === "image") {
     try {
       const img = await call("ReadImage", rel);
-      pane.innerHTML = `<div class="preview-title">${esc(rel)}</div><img src="${img.data}" alt="${esc(f.name)}" />`;
+      pane.innerHTML = `<div class="preview-title">${esc(f.name)}</div><img src="${img.data}" alt="${esc(f.name)}" />`;
     } catch (e) {
       pane.innerHTML = `<div class="empty-hint">无法预览图片：${esc(e)}</div>`;
     }
   } else if (f.kind === "text" || f.kind === "r") {
     try {
       const txt = await call("ReadText", rel);
-      pane.innerHTML = `<div class="preview-title">${esc(rel)}${txt.truncated ? "（已截断）" : ""}</div><pre>${esc(txt.content)}</pre>`;
+      pane.innerHTML = `<div class="preview-title">${esc(f.name)}${txt.truncated ? "（已截断）" : ""}</div><pre>${esc(txt.content)}</pre>`;
     } catch (e) {
       pane.innerHTML = `<div class="empty-hint">无法读取文本：${esc(e)}</div>`;
     }
@@ -246,11 +269,12 @@ async function refreshScripts() {
   sel.innerHTML = "";
   for (const s of scripts) {
     const o = document.createElement("option");
-    o.value = s; o.textContent = s;
+    o.value = s;
+    o.textContent = s.replace(/^working_place\//, "");
     sel.appendChild(o);
   }
   if (prev) sel.value = prev;
-  $("#runScriptPath").textContent = sel.value || "";
+  $("#runScriptPath").textContent = "";
 }
 
 async function runScript(scriptRel) {
@@ -274,7 +298,7 @@ function renderRunResult(r) {
   badges.push(`<span class="badge ${r.ok ? "ok" : "err"}">${r.ok ? "成功" : (r.timedOut ? "超时" : "失败")}</span>`);
   badges.push(`退出码 ${r.exitCode ?? "-"}`);
   badges.push(`耗时 ${r.durationMs ?? 0} ms`);
-  if (r.scriptPath) badges.push(`脚本 ${esc(r.scriptPath)}`);
+  if (r.scriptPath) badges.push(`脚本 ${esc(String(r.scriptPath).split(/[\\/]/).pop())}`);
   $("#runSummary").innerHTML = badges.join("<span class='muted'>·</span>");
   $("#runStdout").textContent = r.stdout || "(空)";
   $("#runStderr").textContent = (r.stderr || "") + (r.error ? "\n[错误] " + r.error : "");
@@ -401,7 +425,9 @@ function bindEvents() {
   $("#btnSettingsChooseRoot").onclick = chooseRoot;
 
   // files
-  $("#btnRefreshTasks").onclick = refreshTasks;
+  $("#btnRefreshTasks").onclick = () => refreshFiles(true);
+  $("#btnRefreshFiles").onclick = () => refreshFiles(true);
+  $("#btnPromptGen").onclick = openPromptModal;
   $("#btnNewTask").onclick = async () => {
     const name = await promptModal("新建任务文件夹", "", "任务名（即文件主名）");
     if (name && name.trim()) {
@@ -419,7 +445,7 @@ function bindEvents() {
   };
   $("#btnTaskImport").onclick = async () => {
     const parent = "working_place/" + state.selectedTask;
-    try { const r = await call("ImportFile", parent); if (r) { toast("已导入：" + r); await refreshTasks(); } }
+    try { const r = await call("ImportFile", parent); if (r) { toast("已导入：" + String(r).split("/").pop()); await refreshFiles(true); } }
     catch (e) { toast("导入失败：" + e); }
   };
   $("#btnTaskReveal").onclick = async () => {
@@ -428,7 +454,7 @@ function bindEvents() {
 
   // run
   $("#runRefreshScripts").onclick = refreshScripts;
-  $("#runScriptSelect").onchange = () => ($("#runScriptPath").textContent = $("#runScriptSelect").value);
+  $("#runScriptSelect").onchange = () => ($("#runScriptPath").textContent = "");
   $("#runBtn").onclick = () => runScript($("#runScriptSelect").value);
 
   // agent
@@ -481,7 +507,8 @@ function bindEvents() {
       state.settings = saved; state.root = saved.projectRoot || state.root;
       applyTheme(saved.theme, saved.accent);
       $("#projectRoot").value = saved.projectRoot || state.root;
-      $("#rootPath").textContent = state.root;
+      $("#rootPath").textContent = state.root.split(/[\\/]/).filter(Boolean).pop();
+      $("#rootPath").title = state.root;
       toast("设置已保存");
     } catch (e) { toast("保存失败：" + e); }
   };
@@ -492,8 +519,24 @@ function bindEvents() {
     $("#updateStatus").textContent = st.message;
   };
 
+  // close dialog & prompt modal events
+  $("#pgClose").onclick = closePromptModal;
+  $("#pgRegenerate").onclick = () => generatePrompt();
+  $("#pgCopy").onclick = async () => {
+    const text = $("#pgOutput").textContent || "";
+    if (!text) return toast("请先生成提示词");
+    const ok = await call("CopyText", text);
+    toast(ok ? "提示词已复制到剪贴板" : "复制失败");
+  };
+  $("#promptMask").addEventListener("click", (e) => { if (e.target.id === "promptMask") closePromptModal(); });
+
   // python log event from Go
   if (window.runtime && window.runtime.EventsOn) {
+    window.runtime.EventsOn("app:close-requested", showCloseDialog);
+    window.runtime.EventsOn("mcp:autostart-failed", (msg) => {
+      const st = $("#mcpStatusText");
+      if (st) st.textContent = "自动启动失败：" + msg;
+    });
     window.runtime.EventsOn("python:log", (line) => {
       const logs = $("#pythonLogs");
       logs.classList.remove("hidden");
@@ -524,6 +567,148 @@ function setupEvents() {
   state.mcpPoll = setInterval(() => {
     if ($("#page-agent").classList.contains("active")) refreshMCPStatus().catch(() => {});
   }, 2500);
+  // lightweight auto-refresh of the task/file browser so Agent outputs show up
+  clearInterval(state.filesPoll);
+  state.filesPoll = setInterval(() => {
+    if ($("#page-files").classList.contains("active")) {
+      refreshTasks(false).catch(() => {});
+    }
+  }, 4000);
+}
+
+/* ---------------- prompt generator ---------------- */
+const pg = { selectedOutputs: new Set(), analysis: "", options: null, tasks: [] };
+
+async function openPromptModal() {
+  try { pg.tasks = await call("ListTasks"); } catch (e) { pg.tasks = []; }
+  if (!pg.options) {
+    try { pg.options = await call("PromptOptions"); } catch (e) { pg.options = { outputs: [], analysis: [] }; }
+  }
+  const taskSel = $("#pgTask");
+  taskSel.innerHTML = "";
+  for (const t of pg.tasks) {
+    const o = document.createElement("option");
+    o.value = t.name; o.textContent = t.name;
+    taskSel.appendChild(o);
+  }
+  if (state.selectedTask) taskSel.value = state.selectedTask;
+  if (!taskSel.value && pg.tasks.length) taskSel.value = pg.tasks[0].name;
+  taskSel.onchange = () => { fillPgDataFiles(); generatePrompt(); };
+  fillPgDataFiles();
+  renderPgOutputs();
+  renderPgAnalysis();
+  $("#pgExtra").oninput = () => generatePrompt();
+  generatePrompt();
+  $("#promptMask").classList.remove("hidden");
+}
+
+function closePromptModal() { $("#promptMask").classList.add("hidden"); }
+
+function renderPgOutputs() {
+  const outWrap = $("#pgOutputs");
+  const cur = Array.from(new Set([...(pg.options.outputs || []), ...pg.selectedOutputs]));
+  outWrap.innerHTML = "";
+  for (const label of cur) {
+    const b = document.createElement("button");
+    b.className = "tag" + (pg.selectedOutputs.has(label) ? " active" : "");
+    b.textContent = label;
+    b.onclick = () => {
+      if (pg.selectedOutputs.has(label)) pg.selectedOutputs.delete(label); else pg.selectedOutputs.add(label);
+      b.classList.toggle("active");
+      generatePrompt();
+    };
+    outWrap.appendChild(b);
+  }
+  const inp = document.createElement("input");
+  inp.className = "tag-input";
+  inp.placeholder = "自定义标签，回车添加";
+  inp.onkeydown = (ev) => {
+    if (ev.key === "Enter" && inp.value.trim()) {
+      ev.preventDefault();
+      const v = inp.value.trim();
+      pg.selectedOutputs.add(v);
+      renderPgOutputs();
+      const inp2 = $("#pgOutputs .tag-input");
+      if (inp2) inp2.focus();
+      generatePrompt();
+    }
+  };
+  outWrap.appendChild(inp);
+}
+
+function renderPgAnalysis() {
+  const aWrap = $("#pgAnalysis");
+  aWrap.innerHTML = "";
+  for (const a of (pg.options.analysis || [])) {
+    const b = document.createElement("button");
+    b.className = "tag" + (pg.analysis === a ? " active" : "");
+    b.textContent = a;
+    b.onclick = () => {
+      pg.analysis = (pg.analysis === a ? "" : a);
+      Array.from(aWrap.children).forEach((x) => x.classList.toggle("active", x.textContent === pg.analysis));
+      generatePrompt();
+    };
+    aWrap.appendChild(b);
+  }
+}
+
+function fillPgDataFiles() {
+  const taskName = $("#pgTask").value;
+  const t = pg.tasks.find((x) => x.name === taskName);
+  const sel = $("#pgDataFile");
+  sel.innerHTML = "";
+  const o0 = document.createElement("option");
+  o0.value = ""; o0.textContent = "（未指定）";
+  sel.appendChild(o0);
+  if (t) {
+    for (const f of t.files) {
+      const name = f.name.split("/").pop();
+      if (["xlsx", "xls", "csv", "txt", "tsv", "json"].includes((f.ext || "").toLowerCase())) {
+        const o = document.createElement("option");
+        o.value = name; o.textContent = name;
+        sel.appendChild(o);
+      }
+    }
+  }
+  sel.onchange = () => generatePrompt();
+}
+
+async function generatePrompt() {
+  try {
+    const req = {
+      taskName: $("#pgTask").value || "",
+      dataFile: $("#pgDataFile").value || "",
+      outputs: Array.from(pg.selectedOutputs),
+      analysis: pg.analysis || "",
+      extra: $("#pgExtra").value || "",
+    };
+    const text = await call("BuildPrompt", req);
+    $("#pgOutput").textContent = text;
+  } catch (e) {
+    $("#pgOutput").textContent = "生成失败：" + e;
+  }
+}
+
+/* ---------------- close confirmation dialog ---------------- */
+function showCloseDialog() {
+  $("#modalTitle").textContent = "关闭 AI-R";
+  $("#modalBody").innerHTML = `<div class="confirm-warn">关闭前请选择：最小化、仅关闭界面（不关闭 MCP 服务），或完全退出。</div>`;
+  const ac = $("#modalActions");
+  ac.innerHTML = "";
+  const list = document.createElement("div");
+  list.className = "choice-list";
+  const mkBtn = (title, desc, cls, fn) => {
+    const b = document.createElement("button");
+    b.className = "choice-btn" + (cls ? " " + cls : "");
+    b.innerHTML = `<span class="choice-title">${esc(title)}</span><span class="choice-desc">${esc(desc)}</span>`;
+    b.onclick = async () => { closeModal(); try { await fn(); } catch (e) { toast(String(e)); } };
+    return b;
+  };
+  list.appendChild(mkBtn("最小化到任务栏", "窗口最小化，MCP 服务继续运行。", "", () => call("MinimizeWindow")));
+  list.appendChild(mkBtn("仅关闭界面（不关闭 MCP 服务）", "隐藏窗口，AI-R 在后台继续运行。", "", () => call("HideWindowToTray")));
+  list.appendChild(mkBtn("完全退出", "停止 MCP 服务并退出 AI-R。", "danger-outline", () => call("ExitApp")));
+  ac.appendChild(list);
+  $("#modalMask").classList.remove("hidden");
 }
 
 window.addEventListener("DOMContentLoaded", init);

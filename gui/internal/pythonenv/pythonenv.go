@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 
+	"air-gui/internal/winproc"
 	"air-gui/internal/workspace"
 )
 
@@ -56,7 +57,9 @@ func Detect(root, override string) Status {
 	if st.SystemPython == "" {
 		for _, name := range []string{"python", "python3", "py"} {
 			if p, err := exec.LookPath(name); err == nil {
-				if out, err := exec.Command(p, "--version").Output(); err == nil && strings.Contains(string(out), "Python") {
+				c := exec.Command(p, "--version")
+				winproc.HideWindow(c)
+				if out, err := c.Output(); err == nil && strings.Contains(string(out), "Python") {
 					st.SystemPython = p
 					st.SystemOK = true
 					break
@@ -80,6 +83,7 @@ func Detect(root, override string) Status {
 
 func canImportMCP(py string) bool {
 	cmd := exec.Command(py, "-c", "import mcp, uvicorn; print('ok')")
+	winproc.HideWindow(cmd)
 	cmd.Env = cleanEnv()
 	out, err := cmd.CombinedOutput()
 	return err == nil && strings.Contains(string(out), "ok")
@@ -108,6 +112,7 @@ func SetupVenv(root, systemPython string, log func(string)) error {
 	if _, err := os.Stat(venv); err != nil {
 		log("正在创建虚拟环境 .venv ...")
 		cmd := exec.Command(systemPython, "-m", "venv", venvDir)
+		winproc.HideWindow(cmd)
 		cmd.Dir = root
 		cmd.Env = cleanEnv()
 		out, err := cmd.CombinedOutput()
@@ -119,6 +124,7 @@ func SetupVenv(root, systemPython string, log func(string)) error {
 	req := filepath.Join(root, "core", "requirements.txt")
 	log("正在安装依赖 core/requirements.txt ...")
 	cmd := exec.Command(venv, "-m", "pip", "install", "-r", req)
+	winproc.HideWindow(cmd)
 	cmd.Dir = root
 	cmd.Env = cleanEnv()
 	out, err := cmd.CombinedOutput()
@@ -141,6 +147,7 @@ func InstallPythonViaWinget(log func(string)) error {
 		return errors.New("未找到 winget，无法自动安装 Python，请手动到 python.org 下载安装")
 	}
 	cmd := exec.Command(winget, "install", "-e", "--id", "Python.Python.3.12", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity")
+	winproc.HideWindow(cmd)
 	cmd.Env = cleanEnv()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

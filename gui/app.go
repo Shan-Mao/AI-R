@@ -8,25 +8,29 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"air-gui/internal/files"
 	"air-gui/internal/mcpservice"
+	"air-gui/internal/promptgen"
 	"air-gui/internal/pythonenv"
 	"air-gui/internal/runner"
 	"air-gui/internal/settings"
 	"air-gui/internal/updater"
+	"air-gui/internal/winproc"
 	"air-gui/internal/workspace"
 )
 
 // App is the Wails-bound application struct. All exported methods are
 // callable from the frontend via window.go.main.App.<Method>.
 type App struct {
-	ctx  context.Context
-	root string
-	cfg  settings.Settings
-	mcp  *mcpservice.Service
+	ctx      context.Context
+	root     string
+	cfg      settings.Settings
+	mcp      *mcpservice.Service
+	quitting atomic.Bool
 }
 
 func NewApp() *App {
@@ -37,6 +41,33 @@ func NewApp() *App {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.initRoot()
+	// Auto-start the MCP service on launch (best effort; failures are reported
+	// in the UI's 接入 Agent page instead of blocking startup).
+	go func() {
+		if a.mcp.Running() {
+			return
+		}
+		if _, err := a.StartMCP(); err != nil {
+			if a.ctx != nil {
+				wailsruntime.EventsEmit(a.ctx, "mcp:autostart-failed", err.Error())
+			}
+		}
+	}()
+}
+
+// beforeClose is invoked by Wails when the window close button is clicked.
+// Returning true prevents the window from closing so the frontend can show
+// the three-way close dialog (minimize / hide UI only / exit fully).
+func (a *App) beforeClose(ctx context.Context) bool {
+	if a.quitting.Load() {
+		return false // user confirmed full exit: allow close
+	}
+	go func() {
+		if a.ctx != nil {
+			wailsruntime.EventsEmit(a.ctx, "app:close-requested")
+		}
+	}()
+	return true
 }
 
 func (a *App) initRoot() {
@@ -307,14 +338,13 @@ func (a *App) StartMCP() (mcpservice.Status, error) {
 		port = 8765
 	}
 	host := "127.0.0.1"
-	var token string
-	if a.cfg.MCPTransport == "streamable-http" {
-		token = a.cfg.MCPToken
-		if token == "" {
-			token = settings.NewToken()
-			a.cfg.MCPToken = token
-			_, _ = settings.Save(a.root, a.cfg)
-		}
+	// The GUI always hosts the HTTP MCP service (regardless of the transport
+	// shown in client configs), so a bearer token is always generated.
+	token := a.cfg.MCPToken
+	if token == "" {
+		token = settings.NewToken()
+		a.cfg.MCPToken = token
+		_, _ = settings.Save(a.root, a.cfg)
 	}
 	if err := a.mcp.Start(a.root, py, host, port, token); err != nil {
 		return a.mcp.Status(), err
@@ -362,6 +392,23 @@ func (a *App) GetAgentPrompt() string {
 }
 
 // ---------------------------------------------------------------------------
+// Prompt generator (预置工作提示词生成器)
+// ---------------------------------------------------------------------------
+
+// PromptOptions returns the preset output labels and analysis presets.
+func (a *App) PromptOptions() map[string]any {
+	return map[string]any{
+		"outputs":  promptgen.RecommendedOutputs(),
+		"analysis": promptgen.AnalysisPresets(),
+	}
+}
+
+// BuildPrompt generates the Chinese working prompt for the given request.
+func (a *App) BuildPrompt(req promptgen.Request) string {
+	return promptgen.Build(req)
+}
+
+// ---------------------------------------------------------------------------
 // Updater (placeholder)
 // ---------------------------------------------------------------------------
 
@@ -389,13 +436,55 @@ func (a *App) OpenURL(url string) {
 }
 
 // ---------------------------------------------------------------------------
+// Close dialog actions
+// ---------------------------------------------------------------------------
+
+// MinimizeWindow minimizes the window (MCP service keeps running).
+func (a *App) MinimizeWindow() {
+	if a.ctx != nil {
+		wailsruntime.WindowMinimise(a.ctx)
+	}
+}
+
+// HideWindowToTray hides the window without stopping the MCP service. The app
+// stays alive (and the MCP server keeps serving) until fully exited.
+func (a *App) HideWindowToTray() {
+	if a.ctx != nil {
+		wailsruntime.WindowHide(a.ctx)
+	}
+}
+
+// ExitApp stops the MCP service and quits the application fully.
+func (a *App) ExitApp() {
+	a.quitting.Store(true)
+	_ = a.mcp.Stop()
+	if a.ctx != nil {
+		wailsruntime.Quit(a.ctx)
+	}
+}
+
+// ShowWindow restores the window if it was hidden.
+func (a *App) ShowWindow() {
+	if a.ctx != nil {
+		wailsruntime.WindowShow(a.ctx)
+		wailsruntime.WindowUnminimise(a.ctx)
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Platform helpers
 // ---------------------------------------------------------------------------
 
 func openWithDefault(abs string) error {
 	switch runtime.GOOS {
 	case "windows":
-		return exec.Command("cmd", "/c", "start", "", abs).Start()
+		// rundll32/explorer start without a console window
+		if info, err := os.Stat(abs); err == nil && info.IsDir() {
+			return exec.Command("explorer", abs).Start()
+		}
+		c := exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", abs)
+		winproc.HideWindow(c)
+		return c.Start()
 	case "darwin":
 		return exec.Command("open", abs).Start()
 	default:

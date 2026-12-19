@@ -13,6 +13,7 @@ func hideWindow(cmd *exec.Cmd) {
 
 func killProcessTree(pid int) {
 	kill := exec.Command("taskkill", "/F", "/T", "/PID", itoa(pid))
+	hideWindow(kill)
 	_ = kill.Run()
 }
 

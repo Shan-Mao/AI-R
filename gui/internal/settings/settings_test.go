@@ -10,7 +10,7 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Theme != "system" || s.MCPPort != 8765 || s.MCPTransport != "stdio" {
+	if s.Theme != "system" || s.MCPPort != 8765 || s.MCPTransport != "streamable-http" {
 		t.Fatalf("unexpected defaults: %+v", s)
 	}
 }
@@ -46,7 +46,7 @@ func TestNormalizeInvalid(t *testing.T) {
 	s.MCPTransport = "bogus"
 	s.MCPPort = -5
 	got, _ := Save(root, s)
-	if got.Theme != "system" || got.MCPTransport != "stdio" || got.MCPPort != 8765 {
+	if got.Theme != "system" || got.MCPTransport != "streamable-http" || got.MCPPort != 8765 {
 		t.Fatalf("normalize failed: %+v", got)
 	}
 }
