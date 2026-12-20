@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -35,6 +37,8 @@ type App struct {
 	mcp      *mcpservice.Service
 	tr       *tray.Tray
 	quitting atomic.Bool
+	dlMu     sync.Mutex
+	dlCancel context.CancelFunc
 }
 
 func NewApp() *App {
@@ -474,7 +478,21 @@ func (a *App) CheckUpdate() updater.Status {
 // DownloadUpdate downloads the release asset into a temp file and returns its
 // path. Progress is emitted as "update:progress" events (received, total).
 func (a *App) DownloadUpdate(url string) (string, error) {
-	path, err := updater.Download(url, func(received, total int64) {
+	ctx, cancel := context.WithCancel(context.Background())
+	a.dlMu.Lock()
+	if a.dlCancel != nil {
+		a.dlCancel()
+	}
+	a.dlCancel = cancel
+	a.dlMu.Unlock()
+	defer func() {
+		a.dlMu.Lock()
+		a.dlCancel = nil
+		a.dlMu.Unlock()
+		cancel()
+	}()
+
+	path, err := updater.DownloadWithContext(ctx, url, func(received, total int64) {
 		if a.ctx != nil {
 			wailsruntime.EventsEmit(a.ctx, "update:progress", map[string]int64{
 				"received": received,
@@ -486,6 +504,16 @@ func (a *App) DownloadUpdate(url string) (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+// CancelUpdateDownload aborts an in-flight update download if one is running.
+func (a *App) CancelUpdateDownload() {
+	a.dlMu.Lock()
+	cancel := a.dlCancel
+	a.dlMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 // ApplyUpdate swaps the downloaded exe in and restarts the app.
@@ -510,7 +538,19 @@ func (a *App) ApplyUpdate(downloadedFile string) error {
 
 // OpenReleasePage opens the latest release page in the default browser.
 func (a *App) OpenReleasePage(url string) {
-	if a.ctx != nil && url != "" {
+	url = strings.TrimSpace(url)
+	if url == "" {
+		owner := strings.TrimSpace(a.cfg.UpdateOwner)
+		if owner == "" {
+			owner = updater.DefaultOwner
+		}
+		repo := strings.TrimSpace(a.cfg.UpdateRepo)
+		if repo == "" {
+			repo = updater.DefaultRepo
+		}
+		url = fmt.Sprintf("https://github.com/%s/%s/releases", owner, repo)
+	}
+	if a.ctx != nil {
 		wailsruntime.BrowserOpenURL(a.ctx, url)
 	}
 }

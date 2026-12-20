@@ -14,6 +14,10 @@ export function BuildPrompt(arg1) {
   return window['go']['main']['App']['BuildPrompt'](arg1);
 }
 
+export function CancelUpdateDownload() {
+  return window['go']['main']['App']['CancelUpdateDownload']();
+}
+
 export function CheckUpdate() {
   return window['go']['main']['App']['CheckUpdate']();
 }

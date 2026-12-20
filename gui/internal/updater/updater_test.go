@@ -1,12 +1,15 @@
 package updater
 
 import (
+	"context"
 	"encoding/json"
-	"os"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestVersionGreater(t *testing.T) {
@@ -114,5 +117,99 @@ func TestDownload(t *testing.T) {
 	defer os.Remove(path)
 	if got != int64(len(payload)) {
 		t.Fatalf("progress=%d want %d", got, len(payload))
+	}
+}
+
+func TestDownloadCancel(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(80 * time.Millisecond)
+		cancel()
+	}()
+
+	start := time.Now()
+	_, err := DownloadWithContext(ctx, srv.URL, nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got: %v", err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("cancel took too long: %v", time.Since(start))
+	}
+}
+
+func TestDownloadStallTimeout(t *testing.T) {
+	oldStall := stallTimeout
+	stallTimeout = 150 * time.Millisecond
+	defer func() { stallTimeout = oldStall }()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1024")
+		w.Write([]byte("part"))
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		select {
+		case <-r.Context().Done():
+		case <-time.After(3 * time.Second):
+		}
+	}))
+	defer srv.Close()
+
+	start := time.Now()
+	_, err := DownloadWithContext(context.Background(), srv.URL, nil)
+	if err == nil {
+		t.Fatal("expected stall timeout error")
+	}
+	if !strings.Contains(err.Error(), "超时") {
+		t.Fatalf("expected timeout error message, got: %v", err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("stall timeout took too long: %v", time.Since(start))
+	}
+}
+
+func TestDownloadMirrorFallback(t *testing.T) {
+	payload := []byte("mirror-ok-bytes")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "15")
+		w.Write(payload)
+	}))
+	defer srv.Close()
+
+	oldMirrors := mirrorPrefixes
+	oldDial := dialTimeout
+	mirrorPrefixes = []string{srv.URL + "/"}
+	dialTimeout = 200 * time.Millisecond
+	defer func() {
+		mirrorPrefixes = oldMirrors
+		dialTimeout = oldDial
+	}()
+
+	// Candidate order helper check
+	cands := downloadCandidates("https://github.com/Shan-Mao/AI-R/releases/download/v0.1.0/AI-R.exe")
+	if len(cands) != 2 || cands[1] != srv.URL+"/https://github.com/Shan-Mao/AI-R/releases/download/v0.1.0/AI-R.exe" {
+		t.Fatalf("unexpected candidates: %+v", cands)
+	}
+
+	// Simulate primary failing (closed local server) and falling back via downloadOnce on mirror candidate
+	closed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	closedURL := closed.URL
+	closed.Close()
+	if _, err := downloadOnce(context.Background(), closedURL, nil); err == nil {
+		t.Fatal("expected closed primary to fail")
+	}
+	path, err := downloadOnce(context.Background(), cands[1], nil)
+	if err != nil {
+		t.Fatalf("mirror fallback failed: %v", err)
+	}
+	defer os.Remove(path)
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != string(payload) {
+		t.Fatalf("unexpected mirror payload: %q err=%v", got, err)
 	}
 }

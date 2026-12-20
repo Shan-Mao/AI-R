@@ -16,6 +16,8 @@ export function ApplyUpdate(arg1:string):Promise<void>;
 
 export function BuildPrompt(arg1:promptgen.Request):Promise<string>;
 
+export function CancelUpdateDownload():Promise<void>;
+
 export function CheckUpdate():Promise<updater.Status>;
 
 export function ChooseRoot():Promise<string>;

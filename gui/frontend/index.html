@@ -87,7 +87,7 @@
       <header class="topbar">
         <div class="page-title" id="pageTitle">任务文件</div>
         <div class="topbar-actions">
-          <span class="version-pill" id="versionPill">v0.1.0</span>
+          <button type="button" class="version-pill" id="versionPill" title="查看版本与更新">v0.1.0</button>
           <button class="icon-btn" id="btnTheme" title="切换主题"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
           <div class="window-controls" aria-label="窗口控制">
             <button class="win-btn" id="btnWinMin" title="最小化"><svg class="win-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
@@ -264,18 +264,6 @@
             <button class="btn ghost small" id="btnSettingsChooseRoot">更换目录</button>
           </div>
         </div>
-        <div class="card">
-          <div class="card-title">更新源</div>
-          <div class="form-row">
-            <label>GitHub Owner</label>
-            <input type="text" id="updateOwner" placeholder="留空默认 Shan-Mao" />
-          </div>
-          <div class="form-row">
-            <label>仓库名</label>
-            <input type="text" id="updateRepo" placeholder="留空默认 AI-R" />
-          </div>
-          <div class="muted">「检查更新」会读取该仓库的 GitHub Releases 最新版本；留空使用默认仓库 Shan-Mao/AI-R。</div>
-        </div>
 
         <div class="card">
           <div class="card-title">环境设置</div>
@@ -328,6 +316,7 @@
             <div class="update-notes" id="updateNotes"></div>
             <div class="form-row">
               <button class="btn primary" id="btnDownloadUpdate">下载并安装更新</button>
+              <button class="btn ghost hidden" id="btnCancelUpdate">取消下载</button>
               <button class="btn ghost" id="btnSkipUpdate">稍后</button>
               <span class="muted" id="updateProgressText"></span>
             </div>

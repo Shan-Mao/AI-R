@@ -352,6 +352,12 @@ async function init() {
   setupSplitters();
   bindWindowControls();
   bindCmdPalette();
+  setTimeout(async () => {
+    try {
+      const u = await call("CheckUpdate");
+      if (u && u.hasUpdate) renderUpdateStatus(u);
+    } catch (e) {}
+  }, 1200);
 }
 
 /* ---------------- tasks / files ---------------- */
@@ -780,8 +786,6 @@ function fillSettingsForm(s) {
   $("#rscriptPath").value = s.rscriptPath || "";
   $("#pythonPath").value = s.pythonPath || "";
   $("#projectRoot").value = s.projectRoot || state.root || "";
-  $("#updateOwner").value = s.updateOwner || "";
-  $("#updateRepo").value = s.updateRepo || "";
   state.theme = s.theme || "system";
   state.themePreset = normalizePresetId(s.themePreset || "classic-r");
   state.customTheme = normalizeCustomTheme(s.customTheme || state.customTheme);
@@ -800,8 +804,6 @@ function collectSettings() {
   s.accent = getActivePalette(effectiveMode()).primary;
   s.rscriptPath = $("#rscriptPath").value.trim();
   s.pythonPath = $("#pythonPath").value.trim();
-  s.updateOwner = $("#updateOwner").value.trim();
-  s.updateRepo = $("#updateRepo").value.trim();
   s.mcpTransport = state.settings.mcpTransport || "stdio";
   s.mcpPort = parseInt($("#mcpPort").value || "8765", 10);
   s.mcpToken = $("#mcpToken").value.trim();
@@ -980,6 +982,9 @@ function bindEvents() {
     } catch (e) { toast("保存失败：" + e); }
   };
 
+  const versionPill = $("#versionPill");
+  if (versionPill) versionPill.onclick = () => showPage("about");
+
   // about
   $("#btnCheckUpdate").onclick = async () => {
     const btn = $("#btnCheckUpdate");
@@ -996,12 +1001,17 @@ function bindEvents() {
   };
   const btnOpenRelease = $("#btnOpenRelease");
   if (btnOpenRelease) btnOpenRelease.onclick = () => {
-    if (state.updateInfo && state.updateInfo.releaseUrl) call("OpenReleasePage", state.updateInfo.releaseUrl);
+    call("OpenReleasePage", (state.updateInfo && state.updateInfo.releaseUrl) || "");
   };
   const btnSkip = $("#btnSkipUpdate");
   if (btnSkip) btnSkip.onclick = () => { $("#updatePanel").classList.add("hidden"); };
   const btnDownload = $("#btnDownloadUpdate");
   if (btnDownload) btnDownload.onclick = () => startUpdateDownload();
+  const btnCancelUpdate = $("#btnCancelUpdate");
+  if (btnCancelUpdate) btnCancelUpdate.onclick = () => {
+    btnCancelUpdate.disabled = true;
+    call("CancelUpdateDownload").catch(() => {});
+  };
 
   // close dialog & prompt modal events
   $("#pgClose").onclick = closePromptModal;
@@ -1562,13 +1572,28 @@ function bindCmdPalette() {
 
 
 /* ---------------- GitHub Releases updater ---------------- */
+function updateVersionPill(st) {
+  const pill = $("#versionPill");
+  if (!pill) return;
+  if (st && st.hasUpdate) {
+    pill.textContent = "检测到新版本";
+    pill.classList.add("has-update");
+    pill.title = "发现新版本 v" + (st.latestVersion || "") + "，点击查看并更新";
+  } else {
+    pill.textContent = "v" + state.version;
+    pill.classList.remove("has-update");
+    pill.title = "查看版本与更新";
+  }
+}
+
 function renderUpdateStatus(st) {
   state.updateInfo = st || null;
+  updateVersionPill(st);
   const status = $("#updateStatus");
   const panel = $("#updatePanel");
   const openRel = $("#btnOpenRelease");
-  if (status) status.textContent = st.message || "";
-  if (openRel) openRel.classList.toggle("hidden", !(st && st.releaseUrl));
+  if (status) status.textContent = (st && st.message) || "";
+  if (openRel) openRel.classList.toggle("hidden", !(st && (st.releaseUrl || st.hasUpdate)));
   if (!st || !st.hasUpdate) {
     if (panel) panel.classList.add("hidden");
     return;
@@ -1592,30 +1617,45 @@ function renderUpdateStatus(st) {
   if (ptxt) ptxt.textContent = "";
   const btn = $("#btnDownloadUpdate");
   if (btn) { btn.disabled = false; btn.textContent = "下载并安装更新"; }
+  const btnCancel = $("#btnCancelUpdate");
+  if (btnCancel) { btnCancel.classList.add("hidden"); btnCancel.disabled = false; }
+  const btnSkip = $("#btnSkipUpdate");
+  if (btnSkip) btnSkip.classList.remove("hidden");
 }
 
 async function startUpdateDownload() {
   const st = state.updateInfo;
   if (!st || !st.downloadUrl) return toast("没有可下载的更新");
   const btn = $("#btnDownloadUpdate");
+  const btnCancel = $("#btnCancelUpdate");
+  const btnSkip = $("#btnSkipUpdate");
+  const openRel = $("#btnOpenRelease");
   const ptxt = $("#updateProgressText");
   const prog = $("#updateProgress");
   const bar = $("#updateProgressBar");
   btn.disabled = true;
   btn.textContent = "下载中…";
+  if (btnCancel) { btnCancel.classList.remove("hidden"); btnCancel.disabled = false; }
+  if (btnSkip) btnSkip.classList.add("hidden");
   if (prog) prog.classList.remove("hidden");
   if (bar) bar.style.width = "0%";
-  if (ptxt) ptxt.textContent = "准备下载…";
+  if (ptxt) ptxt.textContent = "正在连接下载服务器（超时自动切换镜像）…";
   try {
     const file = await call("DownloadUpdate", st.downloadUrl);
     if (bar) bar.style.width = "100%";
     if (ptxt) ptxt.textContent = "下载完成，正在安装并重启…";
+    if (btnCancel) btnCancel.classList.add("hidden");
     await call("ApplyUpdate", file);
   } catch (e) {
-    if (ptxt) ptxt.textContent = "";
-    toast("更新失败：" + e, 5000);
+    const msg = String(e || "");
+    const cancelled = msg.includes("已取消");
+    if (ptxt) ptxt.textContent = cancelled ? "已取消下载" : msg;
+    if (openRel && !cancelled) openRel.classList.remove("hidden");
+    toast(cancelled ? "已取消下载" : "下载失败，可重试或打开发布页手动下载", 4500);
     btn.disabled = false;
-    btn.textContent = "重试下载并安装";
+    btn.textContent = cancelled ? "下载并安装更新" : "重试下载并安装";
+    if (btnCancel) { btnCancel.classList.add("hidden"); btnCancel.disabled = false; }
+    if (btnSkip) btnSkip.classList.remove("hidden");
   }
 }
 

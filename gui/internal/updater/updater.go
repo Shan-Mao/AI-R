@@ -3,10 +3,12 @@
 package updater
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,8 +28,14 @@ const (
 	DefaultRepo  = "AI-R"
 )
 
-// apiBase is a variable so tests can point it at an httptest server.
-var apiBase = "https://api.github.com"
+// apiBase and download tuning variables so tests can override them.
+var (
+	apiBase        = "https://api.github.com"
+	dialTimeout    = 12 * time.Second
+	headerTimeout  = 18 * time.Second
+	stallTimeout   = 20 * time.Second
+	mirrorPrefixes = []string{"https://ghfast.top/", "https://gh-proxy.com/"}
+)
 
 // Asset is a release asset from the GitHub API.
 type Asset struct {
@@ -218,26 +226,86 @@ func statusFromRelease(rel Release, current string) Status {
 	return st
 }
 
+func downloadCandidates(url string) []string {
+	candidates := []string{url}
+	if strings.HasPrefix(strings.ToLower(url), "https://github.com/") {
+		for _, p := range mirrorPrefixes {
+			p = strings.TrimSpace(p)
+			if p != "" {
+				candidates = append(candidates, p+url)
+			}
+		}
+	}
+	return candidates
+}
+
 // Download fetches the release asset into a temporary file and returns its
 // path. progress (optional) is called with bytes received and total (-1 if
 // unknown).
 func Download(url string, progress func(received, total int64)) (string, error) {
-	if strings.TrimSpace(url) == "" {
+	return DownloadWithContext(context.Background(), url, progress)
+}
+
+// DownloadWithContext fetches the release asset with short connect/header/stall
+// timeouts, cancellation support, and GitHub mirror fallbacks.
+func DownloadWithContext(ctx context.Context, url string, progress func(received, total int64)) (string, error) {
+	url = strings.TrimSpace(url)
+	if url == "" {
 		return "", errors.New("下载地址为空")
 	}
-	client := &http.Client{Timeout: 10 * time.Minute}
-	req, err := http.NewRequest("GET", url, nil)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	candidates := downloadCandidates(url)
+	var lastErr error
+	for _, cand := range candidates {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("已取消下载: %w", ctx.Err())
+		}
+		path, err := downloadOnce(ctx, cand, progress)
+		if err == nil {
+			return path, nil
+		}
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+			return "", fmt.Errorf("已取消下载: %w", context.Canceled)
+		}
+		lastErr = err
+	}
+	return "", fmt.Errorf("下载失败（直连与镜像均超时或不可用），请点击「打开发布页」手动下载（%v）", lastErr)
+}
+
+func downloadOnce(ctx context.Context, url string, progress func(received, total int64)) (string, error) {
+	attemptCtx, cancelAttempt := context.WithCancel(ctx)
+	defer cancelAttempt()
+
+	dialer := &net.Dialer{Timeout: dialTimeout, KeepAlive: 15 * time.Second}
+	transport := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           dialer.DialContext,
+		TLSHandshakeTimeout:   dialTimeout,
+		ResponseHeaderTimeout: headerTimeout,
+		ExpectContinueTimeout: 2 * time.Second,
+	}
+	defer transport.CloseIdleConnections()
+
+	client := &http.Client{Transport: transport}
+	req, err := http.NewRequestWithContext(attemptCtx, "GET", url, nil)
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("User-Agent", "AI-R-Updater")
+
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", errors.New("下载失败：无法连接下载服务器（" + err.Error() + "）")
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", errors.New("无法连接下载服务器（" + err.Error() + "）")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("下载失败：HTTP %d", resp.StatusCode)
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
 	tmp, err := os.CreateTemp("", "ai-r-update-*.exe")
@@ -249,12 +317,16 @@ func Download(url string, progress func(received, total int64)) (string, error) 
 		os.Remove(tmp.Name())
 	}
 
+	watchdog := time.AfterFunc(stallTimeout, cancelAttempt)
+	defer watchdog.Stop()
+
 	total := resp.ContentLength
 	buf := make([]byte, 64*1024)
 	var received int64
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
+			watchdog.Reset(stallTimeout)
 			if _, werr := tmp.Write(buf[:n]); werr != nil {
 				cleanup()
 				return "", errors.New("写入临时文件失败：" + werr.Error())
@@ -269,6 +341,12 @@ func Download(url string, progress func(received, total int64)) (string, error) 
 		}
 		if rerr != nil {
 			cleanup()
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			if attemptCtx.Err() != nil {
+				return "", errors.New("下载超时无响应")
+			}
 			return "", errors.New("下载中断：" + rerr.Error())
 		}
 	}
@@ -278,7 +356,7 @@ func Download(url string, progress func(received, total int64)) (string, error) 
 	}
 	if received == 0 {
 		os.Remove(tmp.Name())
-		return "", errors.New("下载失败：文件内容为空")
+		return "", errors.New("文件内容为空")
 	}
 	return tmp.Name(), nil
 }
