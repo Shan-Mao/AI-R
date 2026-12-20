@@ -773,7 +773,7 @@ function collectSettings() {
   s.theme = state.theme;
   s.themePreset = state.themePreset;
   s.customTheme = normalizeCustomTheme(state.customTheme);
-  s.accent = s.customTheme[effectiveMode()].primary;
+  s.accent = getActivePalette(effectiveMode()).primary;
   s.rscriptPath = $("#rscriptPath").value.trim();
   s.pythonPath = $("#pythonPath").value.trim();
   s.updateOwner = $("#updateOwner").value.trim();
