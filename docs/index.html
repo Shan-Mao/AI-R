@@ -1,0 +1,847 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI-R — 让 AI Agent 直接驾驭 R 语言数据分析</title>
+  <meta name="description" content="AI-R 是一个将 Wails 桌面工作区与无界面 MCP 服务结合的本地 R 语言数据分析工作区，兼容 Claude Code、Cursor、VS Code、Codex 等主流 AI Agent。" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23276DC3'/%3E%3Cstop offset='38%25' stop-color='%236366F1'/%3E%3Cstop offset='72%25' stop-color='%230EA5E9'/%3E%3Cstop offset='100%25' stop-color='%23A855F7'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='256' height='256' rx='48' fill='url(%23g)'/%3E%3Cpath fill='%23fff' fill-rule='evenodd' d='M74 60h60a41 41 0 0 1 19 77.3L182 196h-34l-27-54h-17v54H74zm30 25v32h28a16 16 0 0 0 0-32z' transform='translate(128 128) scale(0.92) translate(-128 -128)'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --mosaic-grad: linear-gradient(135deg, #276DC3 0%, #6366F1 36%, #0EA5E9 70%, #A855F7 100%);
+      --mosaic-tiles:
+        repeating-conic-gradient(rgba(255, 255, 255, 0.14) 0% 25%, rgba(15, 23, 42, 0.10) 0% 50%) 0 0 / 12px 12px,
+        linear-gradient(to right, rgba(255, 255, 255, 0.16) 1px, transparent 1px) 0 0 / 6px 6px,
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.16) 1px, transparent 1px) 0 0 / 6px 6px,
+        var(--mosaic-grad);
+
+      --bg: #0B1020;
+      --surface: rgba(20, 27, 47, 0.78);
+      --surface-solid: #141B2F;
+      --surface-hover: rgba(30, 41, 68, 0.88);
+      --border: rgba(148, 163, 184, 0.16);
+      --border-accent: rgba(99, 102, 241, 0.36);
+      --text: #F1F5F9;
+      --text-2: #94A3B8;
+      --text-3: #64748B;
+      --accent: #6366F1;
+      --accent-soft: rgba(99, 102, 241, 0.16);
+      --code-bg: #070B16;
+      --shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+      --shadow-sm: 0 6px 24px rgba(0, 0, 0, 0.28);
+      --canvas-tiles: rgba(129, 140, 248, 0.055);
+      --glow-1: rgba(39, 109, 195, 0.26);
+      --glow-2: rgba(168, 85, 247, 0.20);
+      --glow-3: rgba(14, 165, 233, 0.14);
+      --radius: 16px;
+      --maxw: 1120px;
+    }
+
+    html[data-theme="light"] {
+      --bg: #F6F7FC;
+      --surface: rgba(255, 255, 255, 0.88);
+      --surface-solid: #FFFFFF;
+      --surface-hover: rgba(241, 245, 249, 0.96);
+      --border: rgba(15, 23, 42, 0.09);
+      --border-accent: rgba(39, 109, 195, 0.32);
+      --text: #0F172A;
+      --text-2: #475569;
+      --text-3: #64748B;
+      --accent: #276DC3;
+      --accent-soft: rgba(39, 109, 195, 0.10);
+      --code-bg: #0F172A;
+      --shadow: 0 20px 56px rgba(15, 23, 42, 0.10);
+      --shadow-sm: 0 6px 20px rgba(15, 23, 42, 0.06);
+      --canvas-tiles: rgba(79, 70, 229, 0.032);
+      --glow-1: rgba(39, 109, 195, 0.10);
+      --glow-2: rgba(168, 85, 247, 0.08);
+      --glow-3: rgba(14, 165, 233, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+      color: var(--text);
+      background-color: var(--bg);
+      background-image:
+        repeating-conic-gradient(var(--canvas-tiles) 0% 25%, transparent 0% 50%),
+        radial-gradient(ellipse 68% 48% at 14% 4%, var(--glow-1), transparent 62%),
+        radial-gradient(ellipse 56% 42% at 88% 8%, var(--glow-2), transparent 60%),
+        radial-gradient(ellipse 54% 40% at 52% 96%, var(--glow-3), transparent 64%);
+      background-size: 24px 24px, 100% 100%, 100% 100%, 100% 100%;
+      background-attachment: fixed;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button { font-family: inherit; }
+
+    .container {
+      width: 100%;
+      max-width: var(--maxw);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* ── Navbar ── */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      background: color-mix(in srgb, var(--bg) 78%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 17px;
+      letter-spacing: -0.01em;
+    }
+    .brand svg {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      box-shadow: 0 4px 14px rgba(99, 102, 241, 0.32);
+      flex-shrink: 0;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 14px;
+      color: var(--text-2);
+    }
+    .nav-links a:hover { color: var(--text); }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-2);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background .16s ease, color .16s ease, border-color .16s ease;
+    }
+    .icon-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+      border-color: var(--border-accent);
+    }
+    .icon-btn svg { width: 17px; height: 17px; }
+
+    /* ── Buttons ── */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 11px;
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: transform .14s ease, filter .16s ease, background .16s ease, border-color .16s ease, box-shadow .16s ease;
+      white-space: nowrap;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn svg { width: 16px; height: 16px; }
+    .btn-sm { padding: 7px 14px; font-size: 13px; border-radius: 10px; }
+    .btn-primary {
+      background: var(--mosaic-tiles);
+      color: #FFFFFF;
+      box-shadow: 0 6px 20px rgba(99, 102, 241, 0.34);
+    }
+    .btn-primary:hover {
+      filter: brightness(1.08);
+      box-shadow: 0 8px 26px rgba(99, 102, 241, 0.44);
+      transform: translateY(-1px);
+    }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border);
+    }
+    .btn-secondary:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-accent);
+      transform: translateY(-1px);
+    }
+
+    /* ── Hero ── */
+    .hero {
+      padding: 64px 0 40px;
+      text-align: center;
+    }
+    .release-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 14px 5px 6px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border-accent);
+      font-size: 12.5px;
+      color: var(--text-2);
+      margin-bottom: 22px;
+      transition: border-color .16s ease, transform .14s ease;
+    }
+    .release-pill:hover {
+      border-color: var(--accent);
+      color: var(--text);
+      transform: translateY(-1px);
+    }
+    .pill-tag {
+      background: var(--mosaic-tiles);
+      color: #FFFFFF;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: 999px;
+    }
+    .hero h1 {
+      margin: 0 auto 18px;
+      max-width: 780px;
+      font-size: clamp(32px, 5vw, 54px);
+      line-height: 1.15;
+      letter-spacing: -0.03em;
+      font-weight: 800;
+    }
+    .grad-text {
+      background: linear-gradient(120deg, #38BDF8 0%, #6366F1 48%, #C084FC 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    html[data-theme="light"] .grad-text {
+      background: linear-gradient(120deg, #1D4ED8 0%, #4F46E5 50%, #9333EA 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .hero-sub {
+      margin: 0 auto 30px;
+      max-width: 650px;
+      font-size: clamp(15px, 1.8vw, 18px);
+      color: var(--text-2);
+      line-height: 1.7;
+    }
+    .hero-cta {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .hero-meta {
+      font-size: 12.5px;
+      color: var(--text-3);
+      margin-bottom: 42px;
+    }
+
+    /* ── Interactive Showcase ── */
+    .showcase {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 14px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(12px);
+      text-align: left;
+    }
+    .showcase-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 2px 2px 12px;
+    }
+    .shot-tab {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-2);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 7px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background .16s ease, color .16s ease, border-color .16s ease;
+    }
+    .shot-tab:hover {
+      background: var(--accent-soft);
+      color: var(--text);
+    }
+    .shot-tab.active {
+      background: var(--mosaic-tiles);
+      color: #FFFFFF;
+      font-weight: 600;
+      box-shadow: 0 3px 12px rgba(99, 102, 241, 0.28);
+    }
+    .shot-frame {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--code-bg);
+      cursor: zoom-in;
+    }
+    .shot-frame img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .shot-caption {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 4px 2px;
+      font-size: 13px;
+      color: var(--text-2);
+    }
+    .shot-hint { font-size: 12px; color: var(--text-3); white-space: nowrap; }
+
+    /* ── Sections ── */
+    section.block {
+      padding: 64px 0 20px;
+    }
+    .sec-head {
+      text-align: center;
+      margin-bottom: 36px;
+    }
+    .sec-head h2 {
+      margin: 0 0 10px;
+      font-size: clamp(24px, 3vw, 34px);
+      letter-spacing: -0.02em;
+    }
+    .sec-head p {
+      margin: 0 auto;
+      max-width: 580px;
+      color: var(--text-2);
+      font-size: 15px;
+    }
+
+    /* ── Features Bento Grid ── */
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .feat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      backdrop-filter: blur(10px);
+      transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+    }
+    .feat-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--border-accent);
+      box-shadow: var(--shadow-sm);
+    }
+    .feat-ico {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 14px;
+    }
+    .feat-card.featured .feat-ico {
+      background: var(--mosaic-tiles);
+      color: #FFFFFF;
+    }
+    .feat-ico svg { width: 20px; height: 20px; }
+    .feat-card h3 {
+      margin: 0 0 6px;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .feat-card p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-2);
+      line-height: 1.65;
+    }
+
+    /* ── 3-Step Workflow ── */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      position: relative;
+    }
+    .step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--mosaic-tiles);
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+    .step-card h3 { margin: 0 0 6px; font-size: 16px; }
+    .step-card p { margin: 0; font-size: 13.5px; color: var(--text-2); }
+
+    /* ── Quick Start ── */
+    .qs-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+      max-width: 820px;
+      margin: 0 auto;
+    }
+    .qs-tabs {
+      display: inline-flex;
+      padding: 4px;
+      border-radius: 12px;
+      background: var(--accent-soft);
+      gap: 4px;
+      margin-bottom: 20px;
+    }
+    .qs-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-2);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 16px;
+      border-radius: 9px;
+      cursor: pointer;
+    }
+    .qs-tab.active {
+      background: var(--mosaic-tiles);
+      color: #FFFFFF;
+    }
+    .qs-panel { display: none; }
+    .qs-panel.active { display: block; }
+    .qs-list {
+      margin: 0;
+      padding-left: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      color: var(--text-2);
+      font-size: 14px;
+    }
+    .qs-list strong { color: var(--text); }
+    .code-wrap {
+      position: relative;
+      background: var(--code-bg);
+      color: #E2E8F0;
+      border-radius: 12px;
+      padding: 16px 18px;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      font-family: "Cascadia Code", Consolas, ui-monospace, monospace;
+      font-size: 13px;
+      line-height: 1.7;
+      overflow-x: auto;
+    }
+    .copy-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.08);
+      color: #E2E8F0;
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(255, 255, 255, 0.16); }
+
+    /* ── Footer ── */
+    footer {
+      margin-top: 68px;
+      border-top: 1px solid var(--border);
+      padding: 28px 0 42px;
+      color: var(--text-3);
+      font-size: 13px;
+    }
+    .foot-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .foot-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+    .foot-links a:hover { color: var(--text); }
+
+    /* ── Lightbox ── */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(7, 11, 22, 0.88);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: 96vw;
+      max-height: 92vh;
+      border-radius: 14px;
+      box-shadow: 0 24px 72px rgba(0, 0, 0, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+
+    /* ── Responsive ── */
+    @media (max-width: 900px) {
+      .features-grid, .steps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .nav-links { display: none; }
+    }
+    @media (max-width: 600px) {
+      .features-grid, .steps-grid { grid-template-columns: 1fr; }
+      .hero { padding: 44px 0 28px; }
+      .shot-caption { flex-direction: column; align-items: flex-start; gap: 4px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a href="#" class="brand">
+        <svg viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <defs>
+            <clipPath id="lgClip"><rect x="0" y="0" width="256" height="256" rx="48" ry="48"/></clipPath>
+            <linearGradient id="lgGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#276DC3"/>
+              <stop offset="36%" stop-color="#6366F1"/>
+              <stop offset="70%" stop-color="#0EA5E9"/>
+              <stop offset="100%" stop-color="#A855F7"/>
+            </linearGradient>
+          </defs>
+          <g clip-path="url(#lgClip)">
+            <rect width="256" height="256" fill="url(#lgGrad)"/>
+            <rect x="0" y="0" width="64" height="64" fill="#fff" fill-opacity="0.16"/>
+            <rect x="128" y="0" width="64" height="64" fill="#22D3EE" fill-opacity="0.22"/>
+            <rect x="64" y="64" width="64" height="64" fill="#fff" fill-opacity="0.20"/>
+            <rect x="128" y="64" width="64" height="64" fill="#A855F7" fill-opacity="0.18"/>
+            <rect x="0" y="128" width="64" height="64" fill="#22D3EE" fill-opacity="0.18"/>
+            <rect x="192" y="128" width="64" height="64" fill="#C084FC" fill-opacity="0.24"/>
+            <rect x="64" y="192" width="64" height="64" fill="#38BDF8" fill-opacity="0.22"/>
+            <rect x="192" y="192" width="64" height="64" fill="#fff" fill-opacity="0.18"/>
+            <g stroke="#fff" stroke-opacity="0.22" stroke-width="2">
+              <line x1="64" y1="0" x2="64" y2="256"/><line x1="128" y1="0" x2="128" y2="256"/><line x1="192" y1="0" x2="192" y2="256"/>
+              <line x1="0" y1="64" x2="256" y2="64"/><line x1="0" y1="128" x2="256" y2="128"/><line x1="0" y1="192" x2="256" y2="192"/>
+            </g>
+          </g>
+          <g transform="translate(128 128) scale(0.92) translate(-128 -128)">
+            <path fill="#FFFFFF" fill-rule="evenodd" d="M 74 60 H 134 A 41 41 0 0 1 153 137.3 L 182 196 H 148 L 121 142 H 104 V 196 H 74 Z M 104 85 V 117 H 132 A 16 16 0 0 0 132 85 Z"/>
+            <path fill="#1E293B" d="M 42 80 H 64 V 176 H 42 V 156 H 50 V 100 H 42 Z"/>
+            <path fill="#FFFFFF" d="M 16 84 H 34 V 100 H 52 V 124 H 34 V 136 H 52 V 160 H 34 V 172 H 16 A 14 14 0 0 1 2 158 V 98 A 14 14 0 0 1 16 84 Z"/>
+            <g transform="translate(256, 0) scale(-1, 1)">
+              <path fill="#1E293B" d="M 42 80 H 64 V 176 H 42 V 156 H 50 V 100 H 42 Z"/>
+              <path fill="#FFFFFF" d="M 16 84 H 34 V 100 H 52 V 124 H 34 V 136 H 52 V 160 H 34 V 172 H 16 A 14 14 0 0 1 2 158 V 98 A 14 14 0 0 1 16 84 Z"/>
+            </g>
+          </g>
+        </svg>
+        <span>AI-R</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features">核心特性</a>
+        <a href="#showcase">界面预览</a>
+        <a href="#workflow">工作流</a>
+        <a href="#quickstart">快速开始</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="icon-btn" id="themeToggle" title="切换暗色 / 浅色" aria-label="切换主题">
+          <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+        </button>
+        <a class="icon-btn" href="https://github.com/Shan-Mao/AI-R" target="_blank" rel="noopener" title="GitHub 仓库" aria-label="GitHub 仓库">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.23 2.76.12 3.05.74.8 1.18 1.83 1.18 3.09 0 4.41-2.69 5.38-5.25 5.67.41.35.78 1.05.78 2.12v3.14c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>
+          </svg>
+        </a>
+        <a class="btn btn-primary btn-sm" href="https://github.com/Shan-Mao/AI-R/releases/latest" target="_blank" rel="noopener">下载 v0.1.0</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <a class="release-pill" href="https://github.com/Shan-Mao/AI-R/releases/latest" target="_blank" rel="noopener">
+          <span class="pill-tag">v0.1.0</span>
+          <span>Windows 中文渐变马赛克安装版现已发布</span>
+        </a>
+        <h1>让 AI Agent 直接驾驭<br /><span class="grad-text">R 语言数据分析</span></h1>
+        <p class="hero-sub">
+          AI-R 将开箱即用的 Wails 桌面工作区与原生 MCP 服务融为一体。把数据放进目录，让 Claude Code、Cursor、VS Code 或任意 Agent 自动建档、运行 R 脚本并实时产出图表与报告。
+        </p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="https://github.com/Shan-Mao/AI-R/releases/latest" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            下载 Windows 安装版
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/Shan-Mao/AI-R/blob/master/docs/usage.md" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            查看使用文档
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/Shan-Mao/AI-R" target="_blank" rel="noopener">GitHub 仓库</a>
+        </div>
+        <div class="hero-meta">支持 Windows 10 / 11 (x64) · 提供安装版与绿色便携版 · 兼容 stdio / streamable-http MCP</div>
+
+        <!-- Interactive Screenshot Showcase -->
+        <div class="showcase" id="showcase">
+          <div class="showcase-tabs" role="tablist" aria-label="界面预览切换">
+            <button class="shot-tab active" data-src="images/files-light.png" data-caption="任务文件页：自动刷新 Agent 产出，内置图片、表格、Markdown 与 R 脚本预览。">任务文件与图表预览</button>
+            <button class="shot-tab" data-src="images/mosaic-dark.png" data-caption="渐变马赛克特殊样式：画布暗纹、高亮控件、关闭弹窗与左上角图标全链路联动。">渐变马赛克主题</button>
+            <button class="shot-tab" data-src="images/run-r.png" data-caption="流式 R 运行终端：静默无黑窗执行脚本，实时查看输出、退出码与耗时。">流式 R 终端</button>
+            <button class="shot-tab" data-src="images/agent-mcp.png" data-caption="接入 Agent 页：自动托管 MCP HTTP 服务，一键复制客户端配置与接入提示词。">一键接入 Agent</button>
+          </div>
+          <div class="shot-frame" id="shotFrame" title="点击查看大图">
+            <img id="shotImg" src="images/files-light.png" alt="AI-R 任务文件与图表预览" />
+          </div>
+          <div class="shot-caption">
+            <span id="shotCaption">任务文件页：自动刷新 Agent 产出，内置图片、表格、Markdown 与 R 脚本预览。</span>
+            <span class="shot-hint">点击图片放大查看</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section class="block" id="features">
+      <div class="container">
+        <div class="sec-head">
+          <h2>为 AI × R 数据分析打造的每一个细节</h2>
+          <p>桌面端直观易用，核心层干净克制，普通用户与开发者都能各取所需。</p>
+        </div>
+        <div class="features-grid">
+          <article class="feat-card featured">
+            <div class="feat-ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v4M15 3v4M7 7h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><path d="M9 13h.01M15 13h.01"/></svg>
+            </div>
+            <h3>原生 MCP 一键接入</h3>
+            <p>内置 <code>streamable-http</code> 与 <code>stdio</code> 双模式服务，打开软件自动托管并支持一键复制配置 JSON，轻松接入 Claude Code、Cursor、VS Code、Codex 等客户端。</p>
+          </article>
+          <article class="feat-card">
+            <div class="feat-ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            </div>
+            <h3>任务工作区与实时预览</h3>
+            <p>像文件浏览器一样管理分析任务，自动监听 Agent 生成的新图表与文件，内置图片、表格、Markdown 与 R 脚本预览及 AI 提示词生成器。</p>
+          </article>
+          <article class="feat-card">
+            <div class="feat-ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            </div>
+            <h3>流式 R 终端 · 无黑窗体验</h3>
+            <p>直接运行任务脚本，实时流式输出 stdout/stderr、退出码与耗时；Rscript、Python、winget 等子进程全部静默运行，不弹终端黑窗。</p>
+          </article>
+          <article class="feat-card">
+            <div class="feat-ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+            </div>
+            <h3>R1–R4 标准化归档</h3>
+            <p>一个任务对应一个子文件夹，源文件、脚本与产出集中存放；脚本强制基于项目根相对路径，目录可随时迁移、复现与分享。</p>
+          </article>
+          <article class="feat-card">
+            <div class="feat-ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.12a1.65 1.65 0 0 1-.44-1.12c0-.93.75-1.69 1.69-1.69H16c3.3 0 6-2.7 6-6 0-4.96-4.49-9-10-9z"/></svg>
+            </div>
+            <h3>7 套双模式主题 + 马赛克</h3>
+            <p>内置经典 R、琥珀金、极光靛、暖纸陶土、林松绿、石板灰及特殊样式「渐变马赛克」，支持浅/深色独立自定义调色即时生效。</p>
+          </article>
+          <article class="feat-card">
+            <div class="feat-ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+            </div>
+            <h3>中文安装向导与环境引导</h3>
+            <p>提供全简体中文渐变马赛克安装程序、自动更新检测（带镜像回退与取消下载）、winget 一键环境配置及三态关闭/托盘驻留体验。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Workflow -->
+    <section class="block" id="workflow">
+      <div class="container">
+        <div class="sec-head">
+          <h2>三步完成从原始数据到图表报告</h2>
+          <p>不需要折腾复杂环境，也不用在多个终端和文件夹之间反复切换。</p>
+        </div>
+        <div class="steps-grid">
+          <div class="step-card">
+            <span class="step-num">1</span>
+            <h3>放入数据文件</h3>
+            <p>在任务文件页新建任务或导入 Excel / CSV / TXT，或者直接把文件放进工作区目录，AI-R 自动整理归档。</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">2</span>
+            <h3>一键接入 Agent</h3>
+            <p>在「接入 Agent」页复制自动生成的 MCP 配置与接入提示词，粘贴到 Claude Code / Cursor 即可下达分析指令。</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">3</span>
+            <h3>实时看图表与报告</h3>
+            <p>Agent 通过 <code>run_r</code> 执行分析脚本，新生成的汇总表、ggplot2 图表与分析说明会自动出现在桌面预览区。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Start -->
+    <section class="block" id="quickstart">
+      <div class="container">
+        <div class="sec-head">
+          <h2>快速开始</h2>
+          <p>选择适合你的使用方式，几分钟即可跑通第一份数据分析任务。</p>
+        </div>
+        <div class="qs-box">
+          <div class="qs-tabs" role="tablist">
+            <button class="qs-tab active" data-qs="user">普通用户（Windows 安装版）</button>
+            <button class="qs-tab" data-qs="dev">开发者（Core MCP / CLI）</button>
+          </div>
+          <div class="qs-panel active" id="qs-user">
+            <ol class="qs-list">
+              <li>前往 <a href="https://github.com/Shan-Mao/AI-R/releases/latest" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600;">GitHub Releases</a> 下载 <strong>AI-R-amd64-installer.exe</strong>，按中文向导完成安装。</li>
+              <li>打开 <strong>AI-R</strong>，在 <strong>设置 → 环境设置</strong> 中一键检测或安装 R 与 Python（<code>.venv</code>）环境。</li>
+              <li>切换到 <strong>接入 Agent</strong> 页，复制配置 JSON 或接入提示到你的 AI 工具，即可开始分析。</li>
+            </ol>
+          </div>
+          <div class="qs-panel" id="qs-dev">
+            <div class="code-wrap">
+              <button class="copy-btn" id="copyCli">复制</button>
+              <pre style="margin:0;" id="cliCode">git clone https://github.com/Shan-Mao/AI-R.git
+cd AI-R
+python -m venv .venv
+.venv\Scripts\python -m pip install -r core/requirements.txt
+core\start_mcp.bat --transport streamable-http --port 8765</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container foot-inner">
+      <div>© 2026 AI-R · Built with Go, Wails, Python &amp; R</div>
+      <div class="foot-links">
+        <a href="https://github.com/Shan-Mao/AI-R" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/Shan-Mao/AI-R/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/Shan-Mao/AI-R/blob/master/docs/usage.md" target="_blank" rel="noopener">使用与开发文档</a>
+        <a href="https://github.com/Shan-Mao/AI-R/blob/master/AGENTS.md" target="_blank" rel="noopener">AGENTS.md</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox" aria-label="图片放大预览">
+    <img id="lightboxImg" src="" alt="AI-R 界面大图" />
+  </div>
+
+  <script>
+    // Theme toggle
+    const themeToggle = document.getElementById("themeToggle");
+    const themeIcon = document.getElementById("themeIcon");
+    const sunPath = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>';
+    const moonPath = '<path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/>';
+    themeToggle.addEventListener("click", () => {
+      const html = document.documentElement;
+      const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      html.setAttribute("data-theme", next);
+      themeIcon.innerHTML = next === "dark" ? sunPath : moonPath;
+    });
+
+    // Screenshot tabs
+    const shotImg = document.getElementById("shotImg");
+    const shotCaption = document.getElementById("shotCaption");
+    document.querySelectorAll(".shot-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".shot-tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        shotImg.src = btn.dataset.src;
+        shotImg.alt = "AI-R " + btn.textContent;
+        shotCaption.textContent = btn.dataset.caption;
+      });
+    });
+
+    // Lightbox
+    const lightbox = document.getElementById("lightbox");
+    const lightboxImg = document.getElementById("lightboxImg");
+    document.getElementById("shotFrame").addEventListener("click", () => {
+      lightboxImg.src = shotImg.src;
+      lightbox.classList.add("open");
+    });
+    lightbox.addEventListener("click", () => lightbox.classList.remove("open"));
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") lightbox.classList.remove("open");
+    });
+
+    // Quick start tabs
+    document.querySelectorAll(".qs-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".qs-tab").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".qs-panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("qs-" + btn.dataset.qs).classList.add("active");
+      });
+    });
+
+    // Copy CLI snippet
+    const copyCli = document.getElementById("copyCli");
+    copyCli.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(document.getElementById("cliCode").textContent);
+        copyCli.textContent = "已复制";
+        setTimeout(() => { copyCli.textContent = "复制"; }, 1800);
+      } catch (e) {
+        copyCli.textContent = "复制失败";
+      }
+    });
+  </script>
+</body>
+</html>
