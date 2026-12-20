@@ -17,6 +17,7 @@ func main() {
 	app := NewApp()
 	err := wails.Run(&options.App{
 		Title:            "AI-R",
+		Frameless:        true,
 		Width:            1200,
 		Height:           780,
 		MinWidth:         560,

@@ -13,7 +13,7 @@ const state = {
   mcpRunning: false,
   mcpPoll: null,
   theme: "system",
-  accent: "#2f6fed",
+  accent: "#1B2340",
 };
 
 /* ---------------- helpers ---------------- */
@@ -127,7 +127,7 @@ async function init() {
   $("#aboutVersion").textContent = st.version;
   $("#aboutRoot").textContent = st.root ? st.root.split(/[\\/]/).filter(Boolean).pop() : "-";
   $("#aboutRoot").title = st.root || "";
-  applyTheme(st.settings.theme || "system", st.settings.accent || "#2f6fed");
+  applyTheme(st.settings.theme || "system", st.settings.accent || "#1B2340");
   fillSettingsForm(st.settings);
   await refreshTasks();
   setupEvents();
@@ -135,6 +135,8 @@ async function init() {
   refreshRStatus().catch(() => {});
   refreshPythonStatus().catch(() => {});
   setupSplitters();
+  bindWindowControls();
+  bindCmdPalette();
 }
 
 /* ---------------- tasks / files ---------------- */
@@ -443,7 +445,7 @@ function fillSettingsForm(s) {
   $("#projectRoot").value = s.projectRoot || state.root || "";
   $("#updateOwner").value = s.updateOwner || "";
   $("#updateRepo").value = s.updateRepo || "";
-  $("#accentColor").value = s.accent || "#2f6fed";
+  $("#accentColor").value = s.accent || "#1B2340";
   $$("#themeSeg button").forEach((b) => b.classList.toggle("active", b.dataset.theme === (s.theme || "system")));
   $("#mcpPort").value = s.mcpPort || 8765;
   $("#mcpToken").value = s.mcpToken || "";
@@ -575,7 +577,7 @@ function bindEvents() {
     await call("SaveSettings", collectSettings());
   }));
   $("#accentColor").oninput = () => applyTheme(state.theme, $("#accentColor").value);
-  const swatches = ["#2f6fed", "#7c5cff", "#0ea5a4", "#e0653a", "#c23a66", "#4b5563"];
+  const swatches = ["#1B2340", "#2B3760", "#3E5C76", "#1F8A5B", "#B77B06", "#C94040"];
   const sw = $("#swatches");
   sw.innerHTML = swatches.map((c) => `<button class="swatch" data-color="${c}" style="background:${c};width:18px;height:18px;border-radius:50%;border:none;cursor:pointer;margin-right:4px"></button>`).join("");
   sw.querySelectorAll(".swatch").forEach((b) => (b.onclick = () => { $("#accentColor").value = b.dataset.color; applyTheme(state.theme, b.dataset.color); }));
@@ -918,6 +920,165 @@ function setupSplitters() {
   initSplitter($("#splitDetail"), detailBody, tableWrap, previewPane);
   syncSplitterClasses();
   window.addEventListener("resize", syncSplitterClasses);
+}
+
+
+
+/* ---------------- frameless window controls ---------------- */
+
+function bindWindowControls() {
+
+  const min = $("#btnWinMin"), max = $("#btnWinMax"), close = $("#btnWinClose");
+
+  if (min) min.onclick = () => window.runtime.WindowMinimise();
+
+  if (max) max.onclick = () => { window.runtime.WindowToggleMaximise(); setTimeout(syncMaxIcon, 120); };
+
+  if (close) close.onclick = () => window.runtime.Quit();
+
+  window.runtime.EventsOn("wails:unmaximise", syncMaxIcon);
+
+  window.runtime.EventsOn("wails:maximise", syncMaxIcon);
+
+  window.addEventListener("resize", syncMaxIcon);
+
+  syncMaxIcon();
+
+}
+
+function syncMaxIcon() {
+
+  const max = $("#btnWinMax");
+
+  if (!max || !window.runtime || !window.runtime.WindowIsMaximised) return;
+
+  try {
+
+    const isMax = window.runtime.WindowIsMaximised();
+
+    max.title = isMax ? "还原" : "最大化";
+
+    max.innerHTML = isMax
+
+      ? '<svg class="win-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="8" y="8" width="10" height="10" rx="1"/><path d="M6 16V6h10"/></svg>'
+
+      : '<svg class="win-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>';
+
+  } catch (_) {}
+
+}
+
+
+
+/* ---------------- command palette (Ctrl+K) ---------------- */
+const cmdState = { items: [], filtered: [], sel: 0, open: false };
+
+function cmdCollect() {
+  const items = [];
+  const pages = [
+    ["任务文件", "files"], ["运行 R", "run"], ["接入 Agent", "agent"],
+    ["设置", "settings"], ["关于与更新", "about"],
+  ];
+  pages.forEach(([label, page]) => items.push({ group: "页面", label, sub: "", run: () => showPage(page) }));
+  (state.tasks || []).forEach((t) => {
+    items.push({
+      group: "任务", label: t.name, sub: t.fileCount + " 个文件",
+      run: () => { showPage("files"); selectTask(t.name); },
+    });
+    (t.files || []).forEach((f) => {
+      const rel = t.path + "/" + f.name;
+      items.push({
+        group: "文件", label: f.name.split("/").pop(), sub: t.name,
+        run: () => {
+          showPage("files");
+          selectTask(t.name);
+          state.selectedFile = f.name;
+          renderTaskDetail(t);
+          previewFile(rel, f);
+        },
+      });
+    });
+  });
+  return items;
+}
+
+function openCmdPalette() {
+  if (cmdState.open) return;
+  cmdState.open = true;
+  cmdState.items = cmdCollect();
+  cmdState.sel = 0;
+  const mask = $("#cmdMask"), input = $("#cmdInput");
+  mask.classList.remove("hidden");
+  input.value = "";
+  renderCmdList("");
+  setTimeout(() => input.focus(), 20);
+}
+
+function closeCmdPalette() {
+  cmdState.open = false;
+  $("#cmdMask").classList.add("hidden");
+}
+
+function renderCmdList(q) {
+  q = (q || "").trim().toLowerCase();
+  const items = cmdState.items.filter((it) => !q || it.label.toLowerCase().includes(q) || (it.sub || "").toLowerCase().includes(q));
+  cmdState.filtered = items.slice(0, 60);
+  if (cmdState.sel >= cmdState.filtered.length) cmdState.sel = 0;
+  const list = $("#cmdList");
+  list.innerHTML = "";
+  if (!cmdState.filtered.length) {
+    const d = document.createElement("div");
+    d.className = "cmd-empty";
+    d.textContent = "没有匹配结果";
+    list.appendChild(d);
+    return;
+  }
+  let lastGroup = "";
+  cmdState.filtered.forEach((it, idx) => {
+    if (it.group !== lastGroup) {
+      lastGroup = it.group;
+      const g = document.createElement("div");
+      g.className = "cmd-group";
+      g.textContent = it.group;
+      list.appendChild(g);
+    }
+    const b = document.createElement("button");
+    b.className = "cmd-item" + (idx === cmdState.sel ? " sel" : "");
+    b.dataset.idx = idx;
+    b.innerHTML = `<span>${esc(it.label)}</span>${it.sub ? `<span class="cmd-sub">${esc(it.sub)}</span>` : ""}`;
+    b.onmouseenter = () => { cmdState.sel = idx; highlightCmd(); };
+    b.onclick = () => { closeCmdPalette(); it.run(); };
+    list.appendChild(b);
+  });
+  highlightCmd();
+}
+
+function highlightCmd() {
+  $$(".cmd-item").forEach((el) => el.classList.toggle("sel", Number(el.dataset.idx) === cmdState.sel));
+}
+
+function bindCmdPalette() {
+  const mask = $("#cmdMask"), input = $("#cmdInput");
+  if (!mask || !input) return;
+  document.addEventListener("keydown", (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      cmdState.open ? closeCmdPalette() : openCmdPalette();
+      return;
+    }
+    if (!cmdState.open) return;
+    if (e.key === "Escape") { e.preventDefault(); closeCmdPalette(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); if (cmdState.filtered.length) { cmdState.sel = (cmdState.sel + 1) % cmdState.filtered.length; highlightCmd(); } }
+    else if (e.key === "ArrowUp") { e.preventDefault(); if (cmdState.filtered.length) { cmdState.sel = (cmdState.sel - 1 + cmdState.filtered.length) % cmdState.filtered.length; highlightCmd(); } }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      const it = cmdState.filtered[cmdState.sel];
+      if (it) { closeCmdPalette(); it.run(); }
+    }
+  });
+  input.addEventListener("input", () => { cmdState.sel = 0; renderCmdList(input.value); });
+  mask.addEventListener("click", (e) => { if (e.target === mask) closeCmdPalette(); });
 }
 
 window.addEventListener("DOMContentLoaded", init);

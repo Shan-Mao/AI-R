@@ -33,7 +33,7 @@ type Settings struct {
 func Defaults() Settings {
 	return Settings{
 		Theme:        "system",
-		Accent:       "#2f6fed",
+		Accent:       "#1B2340",
 		MCPTransport: "streamable-http",
 		MCPPort:      8765,
 	}

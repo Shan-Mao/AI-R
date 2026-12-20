@@ -47,6 +47,8 @@ func (a *App) startup(ctx context.Context) {
 	a.initRoot()
 	// System tray icon (minimize-to-tray support; click = restore window).
 	a.startTray()
+	// Small rounded corners on the frameless window.
+	startRoundedWindow()
 	// Auto-start the MCP service on launch: first try to adopt a detached
 	// server from a previous run (pid file); otherwise start it only when the
 	// Python env is ready; otherwise silently skip (no UI hang, no error popup).
