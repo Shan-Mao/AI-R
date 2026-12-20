@@ -95,7 +95,8 @@ core\start_mcp.bat --transport streamable-http --port 8765
 ```bash
 cd gui
 go test ./...
-wails build -platform windows/amd64        # 产出 gui/build/bin/AI-R.exe
+wails build -platform windows/amd64        # 绿色版：gui/build/bin/AI-R.exe
+wails build -platform windows/amd64 -nsis -installscope user   # 安装版：gui/build/bin/AI-R-amd64-installer.exe（需 NSIS，安装到 %LOCALAPPDATA%\Programs\AI-R）
 ```
 
 ## 环境变量

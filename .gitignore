@@ -37,3 +37,6 @@ working_place/
 
 # Local tool state (ZCode plans etc.)
 .zcode/
+
+# Generated NSIS installer working files (recreated by wails build -nsis)
+gui/build/windows/installer/
