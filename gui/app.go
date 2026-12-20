@@ -463,11 +463,56 @@ func (a *App) BuildPrompt(req promptgen.Request) string {
 }
 
 // ---------------------------------------------------------------------------
-// Updater (placeholder)
+// Updater (GitHub Releases)
 // ---------------------------------------------------------------------------
 
+// CheckUpdate queries the latest GitHub release for the configured repo.
 func (a *App) CheckUpdate() updater.Status {
 	return updater.Check(a.cfg.UpdateOwner, a.cfg.UpdateRepo)
+}
+
+// DownloadUpdate downloads the release asset into a temp file and returns its
+// path. Progress is emitted as "update:progress" events (received, total).
+func (a *App) DownloadUpdate(url string) (string, error) {
+	path, err := updater.Download(url, func(received, total int64) {
+		if a.ctx != nil {
+			wailsruntime.EventsEmit(a.ctx, "update:progress", map[string]int64{
+				"received": received,
+				"total":    total,
+			})
+		}
+	})
+	if err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// ApplyUpdate swaps the downloaded exe in and restarts the app.
+// The frontend should call ExitApp-like flow right after this returns.
+func (a *App) ApplyUpdate(downloadedFile string) error {
+	if err := updater.Apply(downloadedFile); err != nil {
+		return err
+	}
+	// Stop MCP service and quit so the helper can replace the exe.
+	a.quitting.Store(true)
+	_ = a.mcp.Stop()
+	if a.tr != nil {
+		a.tr.Stop()
+	}
+	go func() {
+		if a.ctx != nil {
+			wailsruntime.Quit(a.ctx)
+		}
+	}()
+	return nil
+}
+
+// OpenReleasePage opens the latest release page in the default browser.
+func (a *App) OpenReleasePage(url string) {
+	if a.ctx != nil && url != "" {
+		wailsruntime.BrowserOpenURL(a.ctx, url)
+	}
 }
 
 // ---------------------------------------------------------------------------

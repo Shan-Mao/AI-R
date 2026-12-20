@@ -265,15 +265,16 @@
           </div>
         </div>
         <div class="card">
-          <div class="card-title">更新源（预留）</div>
+          <div class="card-title">更新源</div>
           <div class="form-row">
             <label>GitHub Owner</label>
-            <input type="text" id="updateOwner" placeholder="例如 your-name（自动更新后续接入）" />
+            <input type="text" id="updateOwner" placeholder="留空默认 Shan-Mao" />
           </div>
           <div class="form-row">
             <label>仓库名</label>
-            <input type="text" id="updateRepo" placeholder="例如 AI-R" />
+            <input type="text" id="updateRepo" placeholder="留空默认 AI-R" />
           </div>
+          <div class="muted">「检查更新」会读取该仓库的 GitHub Releases 最新版本；留空使用默认仓库 Shan-Mao/AI-R。</div>
         </div>
 
         <div class="card">
@@ -316,7 +317,21 @@
           <div class="kv"><span>项目根目录</span><b id="aboutRoot">-</b></div>
           <div class="form-row">
             <button class="btn primary" id="btnCheckUpdate">检查更新</button>
+            <button class="btn ghost hidden" id="btnOpenRelease">打开发布页</button>
             <span class="muted" id="updateStatus"></span>
+          </div>
+          <div id="updatePanel" class="update-panel hidden">
+            <div class="update-head">
+              <span class="update-version" id="updateVersion"></span>
+              <span class="muted" id="updateMeta"></span>
+            </div>
+            <div class="update-notes" id="updateNotes"></div>
+            <div class="form-row">
+              <button class="btn primary" id="btnDownloadUpdate">下载并安装更新</button>
+              <button class="btn ghost" id="btnSkipUpdate">稍后</button>
+              <span class="muted" id="updateProgressText"></span>
+            </div>
+            <div class="update-progress hidden" id="updateProgress"><div class="update-progress-bar" id="updateProgressBar"></div></div>
           </div>
         </div>
       </section>

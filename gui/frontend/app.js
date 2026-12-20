@@ -976,9 +976,26 @@ function bindEvents() {
 
   // about
   $("#btnCheckUpdate").onclick = async () => {
-    const st = await call("CheckUpdate");
-    $("#updateStatus").textContent = st.message;
+    const btn = $("#btnCheckUpdate");
+    btn.disabled = true;
+    $("#updateStatus").textContent = "正在检查更新…";
+    try {
+      const st = await call("CheckUpdate");
+      renderUpdateStatus(st);
+    } catch (e) {
+      $("#updateStatus").textContent = "检查更新失败：" + e;
+    } finally {
+      btn.disabled = false;
+    }
   };
+  const btnOpenRelease = $("#btnOpenRelease");
+  if (btnOpenRelease) btnOpenRelease.onclick = () => {
+    if (state.updateInfo && state.updateInfo.releaseUrl) call("OpenReleasePage", state.updateInfo.releaseUrl);
+  };
+  const btnSkip = $("#btnSkipUpdate");
+  if (btnSkip) btnSkip.onclick = () => { $("#updatePanel").classList.add("hidden"); };
+  const btnDownload = $("#btnDownloadUpdate");
+  if (btnDownload) btnDownload.onclick = () => startUpdateDownload();
 
   // close dialog & prompt modal events
   $("#pgClose").onclick = closePromptModal;
@@ -1015,6 +1032,17 @@ function bindEvents() {
     });
     window.runtime.EventsOn("mcp:auto-attached", () => {
       refreshMCPStatus().catch(() => {});
+    });
+    window.runtime.EventsOn("update:progress", (p) => {
+      if (!p) return;
+      const bar = $("#updateProgressBar");
+      const ptxt = $("#updateProgressText");
+      const total = p.total || 0;
+      const pct = total > 0 ? Math.min(100, Math.round((p.received / total) * 100)) : 0;
+      if (bar) bar.style.width = pct + "%";
+      if (ptxt) ptxt.textContent = total > 0
+        ? `已下载 ${fmtSize(p.received)} / ${fmtSize(total)}（${pct}%）`
+        : `已下载 ${fmtSize(p.received)}`;
     });
   }
 }
@@ -1460,6 +1488,65 @@ function bindCmdPalette() {
   });
   input.addEventListener("input", () => { cmdState.sel = 0; renderCmdList(input.value); });
   mask.addEventListener("click", (e) => { if (e.target === mask) closeCmdPalette(); });
+}
+
+
+/* ---------------- GitHub Releases updater ---------------- */
+function renderUpdateStatus(st) {
+  state.updateInfo = st || null;
+  const status = $("#updateStatus");
+  const panel = $("#updatePanel");
+  const openRel = $("#btnOpenRelease");
+  if (status) status.textContent = st.message || "";
+  if (openRel) openRel.classList.toggle("hidden", !(st && st.releaseUrl));
+  if (!st || !st.hasUpdate) {
+    if (panel) panel.classList.add("hidden");
+    return;
+  }
+  if (panel) panel.classList.remove("hidden");
+  const v = $("#updateVersion");
+  if (v) v.textContent = "发现新版本 v" + (st.latestVersion || "");
+  const meta = $("#updateMeta");
+  if (meta) {
+    const bits = [];
+    if (st.publishedAt) bits.push("发布于 " + String(st.publishedAt).slice(0, 10));
+    if (st.assetName) bits.push(st.assetName);
+    if (st.assetSize) bits.push(fmtSize(st.assetSize));
+    meta.textContent = bits.join(" · ");
+  }
+  const notes = $("#updateNotes");
+  if (notes) notes.textContent = st.releaseNotes || "（该版本没有发布说明）";
+  const prog = $("#updateProgress");
+  if (prog) prog.classList.add("hidden");
+  const ptxt = $("#updateProgressText");
+  if (ptxt) ptxt.textContent = "";
+  const btn = $("#btnDownloadUpdate");
+  if (btn) { btn.disabled = false; btn.textContent = "下载并安装更新"; }
+}
+
+async function startUpdateDownload() {
+  const st = state.updateInfo;
+  if (!st || !st.downloadUrl) return toast("没有可下载的更新");
+  const btn = $("#btnDownloadUpdate");
+  const ptxt = $("#updateProgressText");
+  const prog = $("#updateProgress");
+  const bar = $("#updateProgressBar");
+  btn.disabled = true;
+  btn.textContent = "下载中…";
+  if (prog) prog.classList.remove("hidden");
+  if (bar) bar.style.width = "0%";
+  if (ptxt) ptxt.textContent = "准备下载…";
+  try {
+    const file = await call("DownloadUpdate", st.downloadUrl);
+    if (bar) bar.style.width = "100%";
+    if (ptxt) ptxt.textContent = "下载完成，正在安装并重启…";
+    await call("ApplyUpdate", file);
+  } catch (e) {
+    if (ptxt) ptxt.textContent = "";
+    toast("更新失败：" + e, 5000);
+    btn.disabled = false;
+    btn.textContent = "重试下载并安装";
+  }
 }
 
 window.addEventListener("DOMContentLoaded", init);
