@@ -60,6 +60,42 @@ func TestNormalizeInvalid(t *testing.T) {
 	}
 }
 
+func TestNormalizeLegacyPreset(t *testing.T) {
+	root := t.TempDir()
+	s := Defaults()
+	s.ThemePreset = "research-teal"
+	got, err := Save(root, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ThemePreset != "amber-gold" {
+		t.Fatalf("legacy preset not migrated: %+v", got)
+	}
+}
+
+func TestGradientMosaicPreset(t *testing.T) {
+	if !ValidThemePreset("gradient-mosaic") {
+		t.Fatal("expected gradient-mosaic to be a valid theme preset")
+	}
+	root := t.TempDir()
+	s := Defaults()
+	s.ThemePreset = "gradient-mosaic"
+	got, err := Save(root, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ThemePreset != "gradient-mosaic" {
+		t.Fatalf("expected gradient-mosaic after save, got: %q", got.ThemePreset)
+	}
+	loaded, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.ThemePreset != "gradient-mosaic" {
+		t.Fatalf("expected gradient-mosaic after load, got: %q", loaded.ThemePreset)
+	}
+}
+
 func TestNewToken(t *testing.T) {
 	a := NewToken()
 	b := NewToken()

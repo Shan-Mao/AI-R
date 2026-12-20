@@ -12,7 +12,45 @@
       <div class="brand">
         <div class="brand-logo" aria-label="R MCP 图标">
           <svg class="brand-logo-svg" viewBox="0 0 256 256" role="img" aria-hidden="true" color="#276DC3">
-            <rect x="0" y="0" width="256" height="256" rx="48" ry="48" fill="var(--theme-color, currentColor)"/>
+            <defs>
+              <clipPath id="brandLogoClip">
+                <rect x="0" y="0" width="256" height="256" rx="48" ry="48"/>
+              </clipPath>
+              <linearGradient id="brandMosaicGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#276DC3"/>
+                <stop offset="36%" stop-color="#6366F1"/>
+                <stop offset="70%" stop-color="#0EA5E9"/>
+                <stop offset="100%" stop-color="#A855F7"/>
+              </linearGradient>
+            </defs>
+            <rect class="brand-logo-bg" x="0" y="0" width="256" height="256" rx="48" ry="48" fill="var(--theme-color, currentColor)"/>
+            <g class="brand-logo-mosaic" clip-path="url(#brandLogoClip)" aria-hidden="true">
+              <rect x="0" y="0" width="256" height="256" fill="url(#brandMosaicGrad)"/>
+              <rect x="0" y="0" width="64" height="64" fill="#FFFFFF" fill-opacity="0.16"/>
+              <rect x="64" y="0" width="64" height="64" fill="#0F172A" fill-opacity="0.12"/>
+              <rect x="128" y="0" width="64" height="64" fill="#22D3EE" fill-opacity="0.22"/>
+              <rect x="192" y="0" width="64" height="64" fill="#FFFFFF" fill-opacity="0.10"/>
+              <rect x="0" y="64" width="64" height="64" fill="#0F172A" fill-opacity="0.14"/>
+              <rect x="64" y="64" width="64" height="64" fill="#FFFFFF" fill-opacity="0.20"/>
+              <rect x="128" y="64" width="64" height="64" fill="#A855F7" fill-opacity="0.18"/>
+              <rect x="192" y="64" width="64" height="64" fill="#0F172A" fill-opacity="0.16"/>
+              <rect x="0" y="128" width="64" height="64" fill="#22D3EE" fill-opacity="0.18"/>
+              <rect x="64" y="128" width="64" height="64" fill="#0F172A" fill-opacity="0.10"/>
+              <rect x="128" y="128" width="64" height="64" fill="#FFFFFF" fill-opacity="0.14"/>
+              <rect x="192" y="128" width="64" height="64" fill="#C084FC" fill-opacity="0.24"/>
+              <rect x="0" y="192" width="64" height="64" fill="#FFFFFF" fill-opacity="0.08"/>
+              <rect x="64" y="192" width="64" height="64" fill="#38BDF8" fill-opacity="0.22"/>
+              <rect x="128" y="192" width="64" height="64" fill="#0F172A" fill-opacity="0.18"/>
+              <rect x="192" y="192" width="64" height="64" fill="#FFFFFF" fill-opacity="0.18"/>
+              <g stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="2">
+                <line x1="64" y1="0" x2="64" y2="256"/>
+                <line x1="128" y1="0" x2="128" y2="256"/>
+                <line x1="192" y1="0" x2="192" y2="256"/>
+                <line x1="0" y1="64" x2="256" y2="64"/>
+                <line x1="0" y1="128" x2="256" y2="128"/>
+                <line x1="0" y1="192" x2="256" y2="192"/>
+              </g>
+            </g>
             <g transform="translate(128 128) scale(0.92) translate(-128 -128)">
               <path fill="#FFFFFF" fill-rule="evenodd" d="M 74 60 H 134 A 41 41 0 0 1 153 137.3 L 182 196 H 148 L 121 142 H 104 V 196 H 74 Z M 104 85 V 117 H 132 A 16 16 0 0 0 132 85 Z"/>
               <path fill="#1E293B" d="M 42 80 H 64 V 176 H 42 V 156 H 50 V 100 H 42 Z"/>

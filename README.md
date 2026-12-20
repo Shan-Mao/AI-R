@@ -1,113 +1,67 @@
 # AI-R
 
-用 R 脚本处理数据/文本文件的个人工作区。项目分为两部分：
+**让 AI Agent 直接驾驭 R 语言数据分析的本地工作区。**
 
-- **core/** —— 开发者 / agent 功能层（无界面）：MCP 服务（`run_r`、`list_tasks`）、R 执行层、工作约定、客户端配置模板、自检。任何 MCP 兼容 agent 均可接入。
-- **gui/** —— 傻瓜式桌面软件（Wails：Go 后端 + WebView2 前端）：类似文件浏览器的任务查看与管理、运行 R、主题外观、Agent 接入配置与一键复制提示、Python 环境引导、更新入口（占位）。普通用户直接运行 `gui/build/bin/AI-R.exe`。
+把原始数据放进工作区，让任意支持 MCP 的 AI Agent 自动建档、编写 R 脚本、运行分析并生成图表与报告；普通用户使用开箱即用的桌面软件管理任务与预览产出，开发者可直接使用无界面 MCP / CLI 层自由集成。
 
-完整工作约定见 [AGENTS.md](AGENTS.md)（唯一事实来源）；Claude Code 入口见 [CLAUDE.md](CLAUDE.md)。
+[核心亮点](#核心亮点) · [界面预览](#界面预览) · [双层架构](#双层架构) · [快速开始](#快速开始) · [完整使用文档](docs/usage.md) · [工作约定](AGENTS.md)
 
-## 目录结构
+![AI-R 任务文件与图表预览](docs/images/files-light.png)
 
-```
-AI-R/
-├── AGENTS.md                    工作约定（R1–R4、路径约定、MCP 接入说明）
-├── CLAUDE.md                    指向 AGENTS.md 的 Claude Code 入口
-├── core/                        开发者功能层（无外观）
-│   ├── mcp_server.py            MCP 服务（run_r、list_tasks；stdio / streamable-http）
-│   ├── r_runner.py              共用 R 执行层 + 命令行入口
-│   ├── requirements.txt         依赖（mcp==2.1.1、uvicorn）
-│   ├── start_mcp.bat / .sh      启动器（自动使用仓库根 .venv）
-│   ├── docs/mcp-configs/        各客户端配置模板（占位符）
-│   └── tests/smoke_test.py      最小自检（18 项）
-├── gui/                         桌面软件（Wails）
-│   ├── main.go / app.go         Wails 入口与绑定方法
-│   ├── internal/                后端模块：workspace/files/runner/pythonenv/mcpservice/settings/updater
-│   ├── frontend/                纯静态前端（index.html / style.css / app.js，无构建步骤）
-│   ├── build/                   图标与构建产物（build/bin/AI-R.exe）
-│   └── wails.json / go.mod
-├── working_place/               任务归档区（本地数据，已 gitignore；首次运行自动创建）
-└── .ai-r/                       GUI 本地配置与日志（已 gitignore）
-```
+---
 
-> `working_place/`（任务数据）与 `.ai-r/`（GUI 配置）属于本机数据，不随仓库发布；首次运行 `run_r` 或 GUI 时会自动创建。
+## 核心亮点
 
-## 两部分怎么用
+- **开箱即用的桌面工作区**：像文件浏览器一样管理 `working_place/` 任务目录，实时自动刷新 Agent 生成的新文件，内置图片、表格、Markdown 与 R 脚本预览，并可一键拼装标准化中文 **AI 工作提示词**。
+- **原生 MCP 一键接入**：内置 `streamable-http` 与 `stdio` 双模式 MCP 服务（提供 `list_tasks` 与 `run_r` 工具），打开软件即自动托管并支持一键复制客户端配置与接入提示，兼容 Claude Code、Cursor、VS Code、Codex、Cline、Zed 等客户端。
+- **标准化任务归档（R1–R4）**：一个任务对应一个子文件夹，源文件、R 脚本与全部产出集中存放；脚本强制基于项目根与相对路径，目录可随时迁移、复现与分享。
+- **流式 R 终端与无黑窗体验**：内建实时流式终端查看 `stdout` / `stderr`、退出码与耗时；所有外部进程（`Rscript`、Python、`winget`）均静默后台启动，不弹出终端黑窗；支持最小化到系统托盘后台保留 MCP 服务。
+- **7 套双模式主题 + 自由定制**：内置浅色 / 深色 / 跟随系统切换，以及 **经典 R、琥珀金、极光靛、暖纸陶土、林松绿、石板灰、渐变马赛克（特殊样式）** 7 套预设主题，并支持对背景、卡片、正文、主色、辅助色与强调色进行实时自定义。
 
-### 普通用户（桌面软件 gui/）
+---
 
-- 直接运行 **`gui/build/bin/AI-R.exe`**。
-- 首次使用自动探测项目根目录（exe 所在目录向上查找含 `core/` 与 `working_place/` 的目录；找不到可在“设置/左下角”手动更换）。
-- 功能页：
-  - **任务文件**：浏览任务与文件（只显示内部文件名）；图片缩略图预览、文本/CSV/R 脚本查看；新建任务/文件夹、重命名、删除、导入文件、打开位置/默认程序；右下角「生成AI提示词」按钮可按任务/数据文件（可多选）/输出形式/分析预设拼装中文 Agent 指令并一键复制（提示词引用 `AGENTS.md`，不显示绝对路径）；文件列表提供「刷新文件」按钮并约每 4 秒自动检测 Agent 生成的新文件；窄窗口下自动改为上下分割布局（文件列表在上、预览在下，文件名单行省略并悬浮显示全名）。界面图标全部为 SVG，不使用 emoji。
-  - **运行 R**：选择任意 `.R` 脚本运行，在**终端面板**实时显示 R 输出（stdout/stderr 流式，退出码/耗时汇总）；默认超时 300 秒。
-  - **接入 Agent**：默认 `streamable-http`，打开软件时自动启动 MCP 服务（端口 8765，自动生成 Token）；若上次的 MCP 仍在后台运行（`.ai-r/mcp.pid`），重新打开时会直接接管；可切换 `stdio` / `streamable-http`，一键复制客户端配置 JSON 与“给 Agent 的接入提示”；可启动/停止 MCP 服务并查看日志。
-  - **设置**：外观（主题：浅色/深色/跟随系统、强调色）、**环境设置**（R 环境检测与一键安装 via winget / 打开 CRAN 下载页；Python 环境检测、一键创建 `.venv` 并安装 `core/requirements.txt`、winget 安装 Python / 打开下载页）、`Rscript`/`Python` 路径、项目根、更新源占位字段。
-  - **关于与更新**：版本显示 + “检查更新”（更新源未配置时提示；GitHub Releases 自动下载更新后续接入）。
-  - **关闭窗口**：点击关闭按钮弹出确认框（浅红底纹红色加粗提醒），可选「最小化到任务栏」「仅关闭界面（不关闭 MCP 服务，重新打开 AI-R 或点击托盘图标恢复界面）」「完全退出（停止 MCP 服务）」；最小化到托盘后可从系统托盘图标右键显示/退出。
-- 所有外部进程（Rscript、Python、winget、taskkill）均以无窗口方式启动（`CREATE_NO_WINDOW` + `SW_HIDE`），不会弹出终端黑窗。
-- Python 环境只在启动/使用 MCP 时需要；R 环境缺失时在设置页「环境设置」中可一键安装。两者未就绪均不影响文件浏览、设置等其余功能，MCP 自动启动会静默跳过。
+## 界面预览
 
-### 开发者 / agent（core/）
+### 主题外观与「渐变马赛克」特殊样式
+支持浅色/深色独立调色，选中 **渐变马赛克** 后界面画布、高亮控件与左上角品牌图标联动呈现棱镜砖块质感。
 
-新机器初始化（需要 Python 3.10+，本项目在 3.14.5 验证；R 需 `Rscript` 在 PATH 或设 `RSCRIPT_PATH`）：
+![AI-R 外观设置与渐变马赛克深色主题](docs/images/mosaic-dark.png)
 
+### R 脚本流式运行终端
+选择任意任务脚本即可直接运行，实时查看输出日志、依赖加载状态、退出码与执行耗时。
+
+![AI-R R 脚本运行终端](docs/images/run-r.png)
+
+### 一键接入 Agent 与 MCP 服务托管
+自动启动本地 MCP HTTP 服务并生成带 Bearer Token 的客户端配置 JSON 与接入提示词，服务状态与调用日志一目了然。
+
+![AI-R 接入 Agent 与 MCP 服务面板](docs/images/agent-mcp.png)
+
+---
+
+## 双层架构
+
+| 目录 | 定位 | 适合人群 |
+|---|---|---|
+| **`gui/`** | 基于 Wails（Go + WebView2）的桌面客户端，负责任务浏览、图表预览、运行 R、主题外观、环境检测与 MCP 服务托管 | 普通用户 |
+| **`core/`** | 无界面核心层，包含 MCP 服务（`mcp_server.py`）、R 执行器（`r_runner.py`）、配置模板与自检脚本 | 开发者 / AI Agent |
+| **`working_place/`** | 本地任务归档区（已 `.gitignore`，不随仓库发布） | 任务数据与产出 |
+
+---
+
+## 快速开始
+
+### 桌面软件（普通用户）
+1. 运行 `gui/build/bin/AI-R.exe`（首次启动自动探测项目根目录并尝试启动本地 MCP 服务）。
+2. 在 **设置 → 环境设置** 中一键检测/安装 R 与 Python `.venv` 环境（缺失也不影响浏览与管理任务）。
+3. 在 **接入 Agent** 页复制配置 JSON 或接入提示到你的 AI 工具，即可开始分析。
+
+### 核心层 CLI / MCP（开发者）
 ```bash
 python -m venv .venv
-.venv\Scripts\python -m pip install -r core/requirements.txt    # Windows
-# .venv/bin/python -m pip install -r core/requirements.txt       # macOS / Linux
-```
-
-运行 MCP：
-
-```bat
-core\start_mcp.bat                                     :: stdio（客户端自动拉起）
+.venv\Scripts\python -m pip install -r core/requirements.txt
 core\start_mcp.bat --transport streamable-http --port 8765
 ```
 
-或：
-
-```bash
-.venv\Scripts\python core\mcp_server.py --transport streamable-http --host 127.0.0.1 --port 8765
-```
-
-端点 `http://127.0.0.1:8765/mcp`；设置 `AI_R_TOKEN` 后需 `Authorization: Bearer <token>`。
-
-命令行直接跑 R：
-
-```bash
-.venv\Scripts\python core\r_runner.py "working_place/<任务>/<脚本>.R" --timeout 300
-```
-
-自检：
-
-```bash
-.venv\Scripts\python core\tests\smoke_test.py
-```
-
-客户端接入模板见 `core/docs/mcp-configs/`：`claude-code.mcp.json`、`vscode.mcp.json`、`cursor.mcp.json`、`codex.config.toml`、`generic-stdio.json`、`generic-streamable-http.json`（把 `<PROJECT_DIR>` 换成项目实际目录）。本仓库 `.vscode/mcp.json` 已配置好（`${workspaceFolder}/core/mcp_server.py`）。
-
-## 构建 GUI（开发者）
-
-需要：Go（本机验证 1.27.5）、Wails CLI v2（本机验证 v2.17.3：`go install github.com/wailsapp/wails/v2/cmd/wails@latest`，国内可设 `GOPROXY=https://goproxy.cn,direct`）、WebView2 Runtime（Win10/11 通常已带）、Node（仅静态前端无需 npm 安装）。
-
-```bash
-cd gui
-go test ./...
-wails build -platform windows/amd64        # 产出 gui/build/bin/AI-R.exe
-```
-
-## 环境变量
-
-| 变量 | 作用 | 默认 |
-|---|---|---|
-| `AI_R_HOME` | 项目根目录 | 服务端脚本自动推导（`core/` 的父目录） |
-| `RSCRIPT_PATH` | `Rscript` 可执行文件路径 | 在 PATH 中查找 |
-| `AI_R_TOKEN` | HTTP 模式 Bearer Token；未设置则不校验 | 空 |
-| `AI_R_TRANSPORT` / `AI_R_HOST` / `AI_R_PORT` / `AI_R_HTTP_PATH` | 对应 CLI 参数默认值 | `stdio` / `127.0.0.1` / `8765` / `/mcp` |
-
-## 说明
-
-- `working_place/` 为本地任务数据目录（已 `.gitignore`），不随仓库发布；`working_place/<文件主名>/` 存放该任务的全部源文件、脚本与产出。
-- GUI 本地设置存在 `.ai-r/gui-settings.json`（已忽略）。
-- GitHub Releases 自动更新已预留设置字段与“检查更新”入口，真实下载/替换后续接入。
+> 完整的安装配置、各客户端接入模板、GUI 构建步骤与环境变量说明，请参阅 **[docs/usage.md](docs/usage.md)**。
+> 所有 AI Agent 共享的任务目录与路径约定，请参阅 **[AGENTS.md](AGENTS.md)**（唯一事实来源）。

@@ -84,12 +84,12 @@ const THEME_PRESETS = [
     dark: { text: "#F1F5F9", text2: "#94A3B8", bg: "#0F172A", card: "#171F33", primary: "#3B82F6", aux: "#1E293B", emphasis: "#38BDF8" },
   },
   {
-    id: "research-teal",
-    name: "科研青",
-    desc: "沉稳理性，非常适合长时间看 R 脚本、控制台输出和统计图表。",
-    swatch: ["#0F766E", "#06B6D4"],
-    light: { text: "#0E2426", text2: "#5E7375", bg: "#F4F7F6", card: "#FFFFFF", primary: "#0F766E", aux: "#CCFBF1", emphasis: "#06B6D4" },
-    dark: { text: "#ECFDF5", text2: "#8FA8A4", bg: "#0B1416", card: "#102024", primary: "#14B8A6", aux: "#132A2E", emphasis: "#22D3EE" },
+    id: "amber-gold",
+    name: "琥珀金",
+    desc: "类似 Raycast / 精品独立开发软件的克制暖金色，和蓝、绿、紫拉开明显区分度。",
+    swatch: ["#B45309", "#F59E0B"],
+    light: { text: "#1C1917", text2: "#78716C", bg: "#FFFDF9", card: "#FFFFFF", primary: "#B45309", aux: "#FEF3C7", emphasis: "#F59E0B" },
+    dark: { text: "#FAFAF9", text2: "#A8A29E", bg: "#141210", card: "#1D1A17", primary: "#D97706", aux: "#292014", emphasis: "#FBBF24" },
   },
   {
     id: "aurora-indigo",
@@ -123,6 +123,15 @@ const THEME_PRESETS = [
     light: { text: "#0F172A", text2: "#64748B", bg: "#FFFFFF", card: "#F8FAFC", primary: "#334155", aux: "#F1F5F9", emphasis: "#2563EB" },
     dark: { text: "#F8FAFC", text2: "#94A3B8", bg: "#09090B", card: "#131316", primary: "#475569", aux: "#18181B", emphasis: "#3B82F6" },
   },
+  {
+    id: "gradient-mosaic",
+    name: "渐变马赛克",
+    special: true,
+    desc: "特殊样式：流光像素马赛克质感，界面高亮与左上角图标联动呈现棱镜砖块。",
+    swatch: ["#276DC3", "#A855F7"],
+    light: { text: "#0F172A", text2: "#5B6478", bg: "#F6F7FC", card: "#FFFFFF", primary: "#4F46E5", aux: "#E4E7F5", emphasis: "#06B6D4" },
+    dark: { text: "#F1F5F9", text2: "#94A3B8", bg: "#0B1020", card: "#141B2F", primary: "#6366F1", aux: "#1E2642", emphasis: "#22D3EE" },
+  },
 ];
 const CUSTOM_PRESET_ID = "custom";
 const DEFAULT_CUSTOM_THEME = {
@@ -140,8 +149,12 @@ const CUSTOM_COLOR_FIELDS = [
   { key: "emphasis", label: "强调色" },
 ];
 
+const THEME_PRESET_ALIASES = { "research-teal": "amber-gold" };
+function normalizePresetId(id) {
+  return THEME_PRESET_ALIASES[id] || id;
+}
 function findPreset(id) {
-  return THEME_PRESETS.find((p) => p.id === id) || THEME_PRESETS[0];
+  return THEME_PRESETS.find((p) => p.id === normalizePresetId(id)) || THEME_PRESETS[0];
 }
 
 function hexToRgb(hex) {
@@ -256,7 +269,8 @@ function applyTheme(theme, accent, preset, customTheme) {
   const eff = theme === "system" ? (sysDark ? "dark" : "light") : theme;
   root.setAttribute("data-theme", eff);
   state.theme = theme || state.theme;
-  if (preset) state.themePreset = preset;
+  if (preset) state.themePreset = normalizePresetId(preset);
+  root.setAttribute("data-theme-preset", state.themePreset);
   if (customTheme) state.customTheme = normalizeCustomTheme(customTheme);
   if (accent) state.accent = accent;
   applyPalette(getActivePalette(eff), eff);
@@ -653,9 +667,9 @@ function effectiveMode() {
   return sysDark ? "dark" : "light";
 }
 
-function themePreviewHTML(pal) {
+function themePreviewHTML(pal, isMosaic = false) {
   return `
-        <span class="theme-card-preview" style="background:${pal.bg};border-color:${pal.aux}">
+        <span class="theme-card-preview${isMosaic ? " mosaic-preview" : ""}" style="background:${pal.bg};border-color:${pal.aux}">
           <span class="theme-card-side" style="background:${pal.card};border-color:${pal.aux}">
             <i style="background:${pal.primary}"></i>
             <i style="background:${pal.text2}"></i>
@@ -680,10 +694,14 @@ function renderThemePresets() {
   const cards = THEME_PRESETS.map((p) => {
     const pal = p[effectiveMode()];
     const selected = p.id === activeId;
+    const isMosaic = Boolean(p.special);
     return `
-      <button class="theme-card${selected ? " active" : ""}" data-preset="${p.id}" title="${esc(p.desc)}" aria-label="主题预设 ${esc(p.name)}">
-        ${themePreviewHTML(pal)}
-        <span class="theme-card-name">${esc(p.name)}</span>
+      <button class="theme-card${selected ? " active" : ""}${isMosaic ? " theme-card-mosaic" : ""}" data-preset="${p.id}" title="${esc(p.desc)}" aria-label="主题预设 ${esc(p.name)}">
+        ${themePreviewHTML(pal, isMosaic)}
+        <span class="theme-card-head">
+          <span class="theme-card-name">${esc(p.name)}</span>
+          ${isMosaic ? '<span class="theme-card-badge">特殊</span>' : ""}
+        </span>
         <span class="theme-card-desc">${esc(p.desc)}</span>
       </button>`;
   }).join("");
@@ -759,7 +777,7 @@ function fillSettingsForm(s) {
   $("#updateOwner").value = s.updateOwner || "";
   $("#updateRepo").value = s.updateRepo || "";
   state.theme = s.theme || "system";
-  state.themePreset = s.themePreset || "classic-r";
+  state.themePreset = normalizePresetId(s.themePreset || "classic-r");
   state.customTheme = normalizeCustomTheme(s.customTheme || state.customTheme);
   renderThemePresets();
   $$("#themeSeg button").forEach((b) => b.classList.toggle("active", b.dataset.theme === (s.theme || "system")));
@@ -945,7 +963,7 @@ function bindEvents() {
       const saved = await call("SaveSettings", collectSettings());
       state.settings = saved; state.root = saved.projectRoot || state.root;
       state.theme = saved.theme || "system";
-      state.themePreset = saved.themePreset || "classic-r";
+      state.themePreset = normalizePresetId(saved.themePreset || "classic-r");
       state.customTheme = normalizeCustomTheme(saved.customTheme);
       applyTheme(state.theme, state.accent, state.themePreset, state.customTheme);
       renderThemePresets();

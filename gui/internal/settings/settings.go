@@ -35,7 +35,7 @@ type CustomTheme struct {
 // ValidThemePreset reports whether id names a built-in preset or "custom".
 func ValidThemePreset(id string) bool {
 	switch id {
-	case "classic-r", "research-teal", "aurora-indigo", "warm-clay", "forest-green", "slate-gray", "custom":
+	case "classic-r", "amber-gold", "aurora-indigo", "warm-clay", "forest-green", "slate-gray", "gradient-mosaic", "custom":
 		return true
 	}
 	return false
@@ -114,6 +114,9 @@ func Save(root string, s Settings) (Settings, error) {
 func normalize(s *Settings) {
 	if s.Theme == "" {
 		s.Theme = "system"
+	}
+	if s.ThemePreset == "research-teal" {
+		s.ThemePreset = "amber-gold"
 	}
 	if !ValidThemePreset(s.ThemePreset) {
 		s.ThemePreset = "classic-r"

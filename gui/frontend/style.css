@@ -150,6 +150,7 @@ body {
   flex-shrink: 0;
 }
 .brand-logo-svg { width: 36px; height: 36px; display: block; border-radius: 11px; }
+.brand-logo-mosaic { opacity: 0; transition: opacity var(--dur) var(--ease); pointer-events: none; }
 /* theme-colour token for the MCP icon: follows the UI primary color */
 :root { --theme-color: var(--accent); }
 .brand-title { font-weight: 700; font-size: 15px; }
@@ -518,9 +519,112 @@ select { max-width: 520px; flex: 1; }
 .theme-card-line.short { width: 48%; opacity: .55; }
 .theme-card-chips { display: flex; gap: 4px; margin-top: auto; }
 .theme-card-chips b { display: block; width: 20px; height: 9px; border-radius: 99px; }
+.theme-card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .theme-card-name { font-size: 12.5px; font-weight: 650; }
+.theme-card-badge {
+  font-size: 10px; font-weight: 600; line-height: 1.4;
+  padding: 1px 6px; border-radius: 999px; flex-shrink: 0;
+  background: linear-gradient(135deg, #276DC3 0%, #6366F1 45%, #A855F7 100%);
+  color: #FFFFFF;
+}
 .theme-card-desc { font-size: 10.5px; line-height: 1.45; color: var(--text-3); }
 .theme-card-custom .theme-card-preview { border-style: dashed; }
+.theme-card-mosaic .theme-card-preview {
+  background-image:
+    repeating-conic-gradient(rgba(99, 102, 241, 0.08) 0% 25%, transparent 0% 50%),
+    radial-gradient(at 0% 0%, rgba(39, 109, 195, 0.20), transparent 60%),
+    radial-gradient(at 100% 100%, rgba(168, 85, 247, 0.20), transparent 60%);
+  background-size: 10px 10px, 100% 100%, 100% 100%;
+}
+.theme-card-mosaic .theme-card-side i:first-child,
+.theme-card-mosaic .theme-card-chips b:first-child {
+  background:
+    repeating-conic-gradient(rgba(255, 255, 255, 0.18) 0% 25%, rgba(15, 23, 42, 0.12) 0% 50%) 0 0 / 6px 6px,
+    linear-gradient(135deg, #276DC3 0%, #6366F1 38%, #0EA5E9 72%, #A855F7 100%) !important;
+}
+
+/* ---------------- Special theme: 渐变马赛克 (gradient-mosaic) ---------------- */
+:root[data-theme-preset="gradient-mosaic"] {
+  --mosaic-grad: linear-gradient(135deg, #276DC3 0%, #6366F1 36%, #0EA5E9 70%, #A855F7 100%);
+  --mosaic-tiles:
+    repeating-conic-gradient(rgba(255, 255, 255, 0.16) 0% 25%, rgba(15, 23, 42, 0.10) 0% 50%) 0 0 / 12px 12px,
+    linear-gradient(to right, rgba(255, 255, 255, 0.18) 1px, transparent 1px) 0 0 / 6px 6px,
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.18) 1px, transparent 1px) 0 0 / 6px 6px,
+    var(--mosaic-grad);
+}
+:root[data-theme-preset="gradient-mosaic"] .brand-logo-mosaic { opacity: 1; }
+:root[data-theme-preset="gradient-mosaic"] .brand-logo {
+  box-shadow: 0 3px 12px rgba(99, 102, 241, 0.34);
+}
+:root[data-theme-preset="gradient-mosaic"] body {
+  background-color: var(--bg);
+  background-image:
+    repeating-conic-gradient(rgba(99, 102, 241, 0.04) 0% 25%, transparent 0% 50%),
+    radial-gradient(at 0% 0%, rgba(39, 109, 195, 0.10), transparent 52%),
+    radial-gradient(at 100% 0%, rgba(14, 165, 233, 0.08), transparent 46%),
+    radial-gradient(at 100% 100%, rgba(168, 85, 247, 0.10), transparent 52%);
+  background-size: 20px 20px, 100% 100%, 100% 100%, 100% 100%;
+}
+:root[data-theme-preset="gradient-mosaic"][data-theme="dark"] body {
+  background-image:
+    repeating-conic-gradient(rgba(129, 140, 248, 0.07) 0% 25%, transparent 0% 50%),
+    radial-gradient(at 0% 0%, rgba(39, 109, 195, 0.20), transparent 52%),
+    radial-gradient(at 100% 0%, rgba(34, 211, 238, 0.12), transparent 45%),
+    radial-gradient(at 100% 100%, rgba(168, 85, 247, 0.18), transparent 52%);
+  background-size: 20px 20px, 100% 100%, 100% 100%, 100% 100%;
+}
+:root[data-theme-preset="gradient-mosaic"] .sidebar {
+  position: relative;
+  background: color-mix(in srgb, var(--sidebar-bg) 88%, transparent);
+  backdrop-filter: blur(12px);
+}
+:root[data-theme-preset="gradient-mosaic"] .sidebar::before {
+  content: "";
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 3px;
+  background: var(--mosaic-tiles);
+  pointer-events: none;
+}
+:root[data-theme-preset="gradient-mosaic"] .card,
+:root[data-theme-preset="gradient-mosaic"] .task-list-pane,
+:root[data-theme-preset="gradient-mosaic"] .file-detail-pane {
+  background: color-mix(in srgb, var(--bg-2) 93%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
+  backdrop-filter: blur(8px);
+}
+:root[data-theme-preset="gradient-mosaic"] .pane-head {
+  background: linear-gradient(90deg, rgba(39, 109, 195, 0.07) 0%, rgba(99, 102, 241, 0.06) 55%, rgba(168, 85, 247, 0.07) 100%);
+}
+:root[data-theme-preset="gradient-mosaic"] .btn.primary,
+:root[data-theme-preset="gradient-mosaic"] .segmented button.active,
+:root[data-theme-preset="gradient-mosaic"] .toast {
+  background: var(--mosaic-tiles);
+  color: #FFFFFF;
+}
+:root[data-theme-preset="gradient-mosaic"] .btn.primary:hover {
+  background: var(--mosaic-tiles);
+  filter: brightness(1.07);
+  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.36);
+}
+:root[data-theme-preset="gradient-mosaic"] .nav-item.active {
+  background: linear-gradient(90deg, rgba(39, 109, 195, 0.14) 0%, rgba(99, 102, 241, 0.14) 55%, rgba(168, 85, 247, 0.14) 100%);
+  color: var(--accent);
+}
+:root[data-theme-preset="gradient-mosaic"][data-theme="dark"] .nav-item.active {
+  color: #C7D2FE;
+}
+:root[data-theme-preset="gradient-mosaic"] .task-card.active {
+  background: linear-gradient(135deg, rgba(39, 109, 195, 0.12) 0%, rgba(99, 102, 241, 0.10) 55%, rgba(168, 85, 247, 0.12) 100%);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 52%, transparent);
+}
+:root[data-theme-preset="gradient-mosaic"] .file-table tr.selected td:first-child {
+  box-shadow: inset 3px 0 0 0 var(--accent);
+}
+:root[data-theme-preset="gradient-mosaic"] .theme-card.active {
+  background: linear-gradient(135deg, rgba(39, 109, 195, 0.12) 0%, rgba(99, 102, 241, 0.10) 55%, rgba(168, 85, 247, 0.12) 100%);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
+}
 
 .custom-theme-panel {
   background: var(--block); border-radius: 14px; padding: 14px 16px;
