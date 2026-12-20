@@ -31,3 +31,9 @@ gui/build/bin/
 gui/node_modules/
 gui/frontend/node_modules/
 gui/frontend/dist/
+
+# Task data (local working data is not published)
+working_place/
+
+# Local tool state (ZCode plans etc.)
+.zcode/

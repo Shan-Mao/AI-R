@@ -197,10 +197,17 @@
               <button data-theme="system">跟随系统</button>
             </div>
           </div>
-          <div class="form-row">
-            <label>强调色</label>
-            <div class="swatches" id="swatches"></div>
-            <input type="color" id="accentColor" class="color-picker-hidden" value="#1B2340" tabindex="-1" aria-hidden="true" />
+          <div class="form-row theme-row">
+            <label>预设</label>
+            <div class="theme-presets" id="themePresets"></div>
+          </div>
+          <div class="custom-theme-panel hidden" id="customThemePanel">
+            <div class="block-head">
+              <span>自定义主题</span>
+              <span class="muted" id="customThemeModeLabel"></span>
+            </div>
+            <div class="muted custom-theme-hint">改颜色即时生效（自动切到自定义皮肤）；浅色、深色各配一套。</div>
+            <div class="custom-color-grid" id="customThemeFields"></div>
           </div>
         </div>
         <div class="card">

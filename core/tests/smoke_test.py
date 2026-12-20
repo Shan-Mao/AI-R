@@ -106,21 +106,27 @@ def test_run_r_and_safety(tmp_task: Path) -> None:
 
 
 def test_list_tasks_in_process() -> None:
-    server = mcp_server.build_server()
+    # working_place/ is local user data (not in the repo), so create a temp
+    # task folder for the check and remove it afterwards.
+    place = ROOT / "working_place"
+    place.mkdir(exist_ok=True)
+    tmp_task = place / f"_tmp_smoke_task_{uuid.uuid4().hex[:8]}"
+    tmp_task.mkdir()
+    try:
+        (tmp_task / "demo.txt").write_text("hi", encoding="utf-8")
+        server = mcp_server.build_server()
 
-    async def _call():
-        return await server.call_tool("list_tasks", {})
+        async def _call():
+            return await server.call_tool("list_tasks", {})
 
-    res = asyncio.run(_call())
-    payload = res.structured_content
-    if payload is None:
-        payload = json.loads(res.content[0].text)
-    names = {t["name"] for t in payload["tasks"]}
-    check(
-        "list_tasks sees 3 historical tasks",
-        {"materail_list", "P020261109323821273144(CPI)", "卫生系统人员统计"} <= names,
-        str(sorted(names)),
-    )
+        res = asyncio.run(_call())
+        payload = res.structured_content
+        if payload is None:
+            payload = json.loads(res.content[0].text)
+        names = {t["name"] for t in payload["tasks"]}
+        check("list_tasks sees newly created task", tmp_task.name in names, str(sorted(names)))
+    finally:
+        shutil.rmtree(tmp_task, ignore_errors=True)
 
 
 def _http_ready(url: str, headers: dict[str, str]) -> int | None:
@@ -210,6 +216,10 @@ def test_http_mode(tmp_task: Path) -> None:
 
 
 def main() -> int:
+    place = ROOT / "working_place"
+    place_existed = place.exists()
+    before = {p.name for p in place.iterdir()} if place_existed else set()
+
     tmp_task = CORE / "tests" / f"_tmp_smoke_{uuid.uuid4().hex[:8]}(中文 路径)"
     tmp_task.mkdir(parents=True, exist_ok=False)
     try:
@@ -220,7 +230,8 @@ def main() -> int:
     finally:
         shutil.rmtree(tmp_task, ignore_errors=True)
     check("temporary test dir removed", not tmp_task.exists())
-    check("repo working_place untouched by test", all(p.name in {"materail_list", "P020261109323821273144(CPI)", "卫生系统人员统计"} for p in (ROOT / "working_place").iterdir()))
+    after = {p.name for p in place.iterdir()} if place.exists() else set()
+    check("working_place untouched by test", after == before, f"before={sorted(before)} after={sorted(after)}")
 
     print(f"\n{len(PASS)} passed, {len(FAIL)} failed")
     if FAIL:

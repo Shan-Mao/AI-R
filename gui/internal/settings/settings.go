@@ -15,25 +15,54 @@ const (
 	SettingsFileName = "gui-settings.json"
 )
 
+// ThemeColors is a full editable palette for one appearance mode (light or dark).
+type ThemeColors struct {
+	Text     string `json:"text"`     // 正文
+	Text2    string `json:"text2"`    // 次级文字
+	Bg       string `json:"bg"`       // 背景
+	Card     string `json:"card"`     // 卡片
+	Primary  string `json:"primary"`  // 主色
+	Aux      string `json:"aux"`      // 辅助色
+	Emphasis string `json:"emphasis"` // 强调色
+}
+
+// CustomTheme holds the user's light/dark palettes for the "custom" preset.
+type CustomTheme struct {
+	Light ThemeColors `json:"light"`
+	Dark  ThemeColors `json:"dark"`
+}
+
+// ValidThemePreset reports whether id names a built-in preset or "custom".
+func ValidThemePreset(id string) bool {
+	switch id {
+	case "classic-r", "research-teal", "aurora-indigo", "warm-clay", "forest-green", "slate-gray", "custom":
+		return true
+	}
+	return false
+}
+
 // Settings is the on-disk configuration for the desktop app.
 type Settings struct {
-	ProjectRoot string `json:"projectRoot"`
-	Theme       string `json:"theme"`      // light | dark | system
-	Accent      string `json:"accent"`     // accent color, e.g. #2f6fed
-	RscriptPath string `json:"rscriptPath"` // optional override for Rscript
-	PythonPath  string `json:"pythonPath"`  // optional override for python
-	MCPTransport string `json:"mcpTransport"` // stdio | streamable-http
-	MCPPort      int    `json:"mcpPort"`
-	MCPToken     string `json:"mcpToken"`
-	UpdateOwner  string `json:"updateOwner"` // GitHub repo owner (reserved)
-	UpdateRepo   string `json:"updateRepo"`  // GitHub repo name (reserved)
+	ProjectRoot  string      `json:"projectRoot"`
+	Theme        string      `json:"theme"`       // light | dark | system
+	ThemePreset  string      `json:"themePreset"` // preset id | custom
+	Accent       string      `json:"accent"`      // legacy accent color, kept for backward compatibility
+	CustomTheme  CustomTheme `json:"customTheme"`
+	RscriptPath  string      `json:"rscriptPath"` // optional override for Rscript
+	PythonPath   string      `json:"pythonPath"`  // optional override for python
+	MCPTransport string      `json:"mcpTransport"` // stdio | streamable-http
+	MCPPort      int         `json:"mcpPort"`
+	MCPToken     string      `json:"mcpToken"`
+	UpdateOwner  string      `json:"updateOwner"` // GitHub repo owner (reserved)
+	UpdateRepo   string      `json:"updateRepo"`  // GitHub repo name (reserved)
 }
 
 // Defaults returns fresh settings with sensible defaults.
 func Defaults() Settings {
 	return Settings{
 		Theme:        "system",
-		Accent:       "#1B2340",
+		ThemePreset:  "classic-r",
+		Accent:       "#276DC3",
 		MCPTransport: "streamable-http",
 		MCPPort:      8765,
 	}
@@ -85,6 +114,9 @@ func Save(root string, s Settings) (Settings, error) {
 func normalize(s *Settings) {
 	if s.Theme == "" {
 		s.Theme = "system"
+	}
+	if !ValidThemePreset(s.ThemePreset) {
+		s.ThemePreset = "classic-r"
 	}
 	if s.MCPTransport != "stdio" && s.MCPTransport != "streamable-http" {
 		s.MCPTransport = "streamable-http"

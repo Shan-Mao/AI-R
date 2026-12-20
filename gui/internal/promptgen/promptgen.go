@@ -12,7 +12,7 @@ import (
 
 // Request 描述一次预制工作提示的任务信息。
 type Request struct {
-	// TaskName 是任务文件夹名（working_place 下的子文件夹），例如 "卫生系统人员统计"。
+	// TaskName 是任务文件夹名（working_place 下的子文件夹），例如 "示例任务"。
 	TaskName string `json:"taskName"`
 	// DataFiles 是任务文件夹内的数据文件名（可多选：多选的数据文件用顿号/分号列出）。
 	DataFiles []string `json:"dataFiles"`

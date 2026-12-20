@@ -428,7 +428,7 @@ func AgentPrompt(a ClientConfigArgs) string {
 - 用 MCP 工具 run_r(script_path, timeout=300) 运行 R 脚本；script_path 相对项目根目录（例如 "working_place/<任务>/<脚本>.R"），项目外路径会被拒绝。
 - 用 MCP 工具 list_tasks() 查看 working_place/ 下的现有任务与文件。
 - 任务归档规则：一个任务 = working_place/<文件主名>/ 一个子文件夹，源文件、R 脚本、全部产出放在同一子文件夹；新任务脚本不要写死绝对路径，用相对路径或 Sys.getenv("AI_R_HOME")。
-- 既有历史目录（materail_list、P020261109323821273144(CPI)、卫生系统人员统计）保持原样，不要改名或移动。
+- 既有任务目录保持原样，不要改名或移动。
 
 MCP 传输方式：%s。`, root, root, transportLine)
 }

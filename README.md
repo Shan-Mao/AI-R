@@ -26,9 +26,11 @@ AI-R/
 │   ├── frontend/                纯静态前端（index.html / style.css / app.js，无构建步骤）
 │   ├── build/                   图标与构建产物（build/bin/AI-R.exe）
 │   └── wails.json / go.mod
-├── working_place/               任务归档区：一个任务 = 一个子文件夹（含 3 个历史任务）
+├── working_place/               任务归档区（本地数据，已 gitignore；首次运行自动创建）
 └── .ai-r/                       GUI 本地配置与日志（已 gitignore）
 ```
+
+> `working_place/`（任务数据）与 `.ai-r/`（GUI 配置）属于本机数据，不随仓库发布；首次运行 `run_r` 或 GUI 时会自动创建。
 
 ## 两部分怎么用
 
@@ -106,6 +108,6 @@ wails build -platform windows/amd64        # 产出 gui/build/bin/AI-R.exe
 
 ## 说明
 
-- `working_place/` 下 3 个历史任务目录（`materail_list`、`P020261109323821273144(CPI)`、`卫生系统人员统计`）及其脚本保持原样，不做修改。
+- `working_place/` 为本地任务数据目录（已 `.gitignore`），不随仓库发布；`working_place/<文件主名>/` 存放该任务的全部源文件、脚本与产出。
 - GUI 本地设置存在 `.ai-r/gui-settings.json`（已忽略）。
 - GitHub Releases 自动更新已预留设置字段与“检查更新”入口，真实下载/替换后续接入。

@@ -76,3 +76,17 @@ func TestFindRoot(t *testing.T) {
 		t.Fatalf("FindRoot = %q, want %q", got, root)
 	}
 }
+
+// A fresh clone has no working_place/ (it is gitignored user data);
+// the root must still be found via AGENTS.md + core/mcp_server.py.
+func TestFindRootWithoutWorkingPlace(t *testing.T) {
+	root := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(root, "core"), 0o755)
+	_ = os.WriteFile(filepath.Join(root, "core", "mcp_server.py"), []byte("#"), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("#"), 0o644)
+	sub := filepath.Join(root, "gui", "build", "bin")
+	_ = os.MkdirAll(sub, 0o755)
+	if got := FindRoot(sub); got != root {
+		t.Fatalf("FindRoot = %q, want %q", got, root)
+	}
+}

@@ -30,14 +30,16 @@ func FindRoot(startDir string) string {
 }
 
 // isRoot reports whether dir looks like an AI-R project root.
+// working_place/ is local user data and may not exist in a fresh clone,
+// so the AGENTS.md marker is also accepted.
 func isRoot(dir string) bool {
-	if !fileExists(filepath.Join(dir, "working_place")) {
-		return false
-	}
 	if !fileExists(filepath.Join(dir, "core", "mcp_server.py")) {
 		return false
 	}
-	return true
+	if fileExists(filepath.Join(dir, "working_place")) {
+		return true
+	}
+	return fileExists(filepath.Join(dir, "AGENTS.md"))
 }
 
 func fileExists(p string) bool {

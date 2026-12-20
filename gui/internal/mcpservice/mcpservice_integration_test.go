@@ -14,8 +14,15 @@ import (
 // and verifies it accepts a request (401 without token, non-401 with token).
 // Skipped when the real project root / venv isn't available.
 func TestStartStopHTTPServer(t *testing.T) {
-	root := `C:\E\AI-R`
+	// Resolve the project root from this test's location: gui/internal/mcpservice -> repo root
+	root, err0 := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err0 != nil {
+		t.Skip("cannot resolve project root: " + err0.Error())
+	}
 	py := filepath.Join(root, ".venv", "Scripts", "python.exe")
+	if _, err := os.Stat(py); err != nil {
+		py = filepath.Join(root, ".venv", "bin", "python")
+	}
 	if _, err := os.Stat(py); err != nil {
 		t.Skip("no .venv python at " + py)
 	}

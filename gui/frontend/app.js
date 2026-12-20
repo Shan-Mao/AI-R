@@ -16,7 +16,9 @@ const state = {
   rawConfig: "",
   rawToken: "",
   theme: "system",
-  accent: "#1B2340",
+  themePreset: "classic-r",
+  accent: "#276DC3",
+  customTheme: null,
 };
 
 /* ---------------- helpers ---------------- */
@@ -70,18 +72,198 @@ async function call(method, ...args) {
 }
 
 /* ---------------- theme ---------------- */
-function applyTheme(theme, accent) {
+// Built-in presets. Each holds a light and a dark palette:
+// text/text2 = 正文/次级文字, bg/card = 背景/卡片, primary/aux/emphasis = 主色/辅助/强调.
+const THEME_PRESETS = [
+  {
+    id: "classic-r",
+    name: "经典 R",
+    desc: "呼应 R 语言官方蓝 #276DC3，最耐看、辨识度最高。",
+    swatch: ["#276DC3", "#0EA5E9"],
+    light: { text: "#0F172A", text2: "#64748B", bg: "#F8FAFC", card: "#FFFFFF", primary: "#276DC3", aux: "#E2E8F0", emphasis: "#0EA5E9" },
+    dark: { text: "#F1F5F9", text2: "#94A3B8", bg: "#0F172A", card: "#171F33", primary: "#3B82F6", aux: "#1E293B", emphasis: "#38BDF8" },
+  },
+  {
+    id: "research-teal",
+    name: "科研青",
+    desc: "沉稳理性，非常适合长时间看 R 脚本、控制台输出和统计图表。",
+    swatch: ["#0F766E", "#06B6D4"],
+    light: { text: "#0E2426", text2: "#5E7375", bg: "#F4F7F6", card: "#FFFFFF", primary: "#0F766E", aux: "#CCFBF1", emphasis: "#06B6D4" },
+    dark: { text: "#ECFDF5", text2: "#8FA8A4", bg: "#0B1416", card: "#102024", primary: "#14B8A6", aux: "#132A2E", emphasis: "#22D3EE" },
+  },
+  {
+    id: "aurora-indigo",
+    name: "极光靛",
+    desc: "偏 Linear / Cursor 质感，突出 AI 协作与现代化工具属性。",
+    swatch: ["#6366F1", "#A855F7"],
+    light: { text: "#18181B", text2: "#6B6B76", bg: "#FAFAFC", card: "#FFFFFF", primary: "#6366F1", aux: "#E0E7FF", emphasis: "#A855F7" },
+    dark: { text: "#F4F4F5", text2: "#A1A1AA", bg: "#0D0E14", card: "#15161F", primary: "#818CF8", aux: "#1E1B4B", emphasis: "#C084FC" },
+  },
+  {
+    id: "warm-clay",
+    name: "暖纸陶土",
+    desc: "柔和低蓝光，适合以 AI 对话、文档解读和论文分析为主的面板。",
+    swatch: ["#C25934", "#D97706"],
+    light: { text: "#1C1917", text2: "#78716C", bg: "#FAF8F5", card: "#FFFFFF", primary: "#C25934", aux: "#F0E6DC", emphasis: "#D97706" },
+    dark: { text: "#F5F5F4", text2: "#A8A29E", bg: "#181615", card: "#211E1C", primary: "#D97757", aux: "#292524", emphasis: "#F59E0B" },
+  },
+  {
+    id: "forest-green",
+    name: "林松绿",
+    desc: "自然清爽，与代码高亮和报错红/警告黄区分度极佳。",
+    swatch: ["#15803D", "#0D9488"],
+    light: { text: "#14261C", text2: "#5F7368", bg: "#F6FAF7", card: "#FFFFFF", primary: "#15803D", aux: "#DCFCE7", emphasis: "#0D9488" },
+    dark: { text: "#ECFDF5", text2: "#8CA79A", bg: "#0B130E", card: "#101B14", primary: "#22C55E", aux: "#14291D", emphasis: "#2DD4BF" },
+  },
+  {
+    id: "slate-gray",
+    name: "石板灰",
+    desc: "适合面板内有大量彩色 ggplot2 / Plotly 图表的场景，界面本身尽量“隐形”。",
+    swatch: ["#334155", "#2563EB"],
+    light: { text: "#0F172A", text2: "#64748B", bg: "#FFFFFF", card: "#F8FAFC", primary: "#334155", aux: "#F1F5F9", emphasis: "#2563EB" },
+    dark: { text: "#F8FAFC", text2: "#94A3B8", bg: "#09090B", card: "#131316", primary: "#475569", aux: "#18181B", emphasis: "#3B82F6" },
+  },
+];
+const CUSTOM_PRESET_ID = "custom";
+const DEFAULT_CUSTOM_THEME = {
+  light: { ...THEME_PRESETS[0].light },
+  dark: { ...THEME_PRESETS[0].dark },
+};
+const THEME_TOKEN_KEYS = ["text", "text2", "bg", "card", "primary", "aux", "emphasis"];
+const CUSTOM_COLOR_FIELDS = [
+  { key: "bg", label: "背景" },
+  { key: "card", label: "卡片" },
+  { key: "text", label: "正文" },
+  { key: "text2", label: "次级文字" },
+  { key: "primary", label: "主色" },
+  { key: "aux", label: "辅助色" },
+  { key: "emphasis", label: "强调色" },
+];
+
+function findPreset(id) {
+  return THEME_PRESETS.find((p) => p.id === id) || THEME_PRESETS[0];
+}
+
+function hexToRgb(hex) {
+  const h = String(hex || "").replace("#", "").trim();
+  const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return [128, 128, 128];
+  return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
+}
+function rgbToHex(r, g, b) {
+  const c = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
+  return "#" + c(r) + c(g) + c(b);
+}
+function mixHex(a, b, t) {
+  const x = hexToRgb(a), y = hexToRgb(b);
+  return rgbToHex(x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t);
+}
+function luminance(hex) {
+  const [r, g, b] = hexToRgb(hex).map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function readableOn(hex) {
+  return luminance(hex) > 0.48 ? "#0B1220" : "#FFFFFF";
+}
+
+function normalizeCustomTheme(src) {
+  const out = { light: {}, dark: {} };
+  for (const mode of ["light", "dark"]) {
+    const base = DEFAULT_CUSTOM_THEME[mode];
+    const given = (src && src[mode]) || {};
+    for (const k of THEME_TOKEN_KEYS) {
+      out[mode][k] = /^#[0-9a-fA-F]{6}$/.test(String(given[k] || "")) ? String(given[k]).toUpperCase() : base[k].toUpperCase();
+    }
+  }
+  return out;
+}
+
+function getActivePalette(mode) {
+  if (state.themePreset === CUSTOM_PRESET_ID) {
+    return normalizeCustomTheme(state.customTheme)[mode];
+  }
+  return findPreset(state.themePreset)[mode];
+}
+
+// Apply a semantic palette as CSS custom properties. Everything in style.css
+// is derived from these, so presets / custom colors affect every surface.
+function applyPalette(palette, mode) {
+  const root = document.documentElement;
+  const p = palette;
+  const dark = mode === "dark";
+  const set = (k, v) => root.style.setProperty(k, v);
+  const onAccent = readableOn(p.primary);
+  const accentSoft = mixHex(p.primary, p.card, dark ? 0.82 : 0.86);
+  const accentSoft2 = mixHex(p.primary, p.card, dark ? 0.7 : 0.72);
+  const text2 = p.text2 || mixHex(p.text, p.bg, 0.35);
+  const text3 = mixHex(text2, p.bg, dark ? 0.3 : 0.32);
+  const border = dark ? mixHex(p.text, p.bg, 0.88) : mixHex(p.text, p.card, 0.9);
+  const borderSoft = dark ? mixHex(p.text, p.bg, 0.93) : mixHex(p.text, p.card, 0.94);
+
+  set("--accent", p.primary);
+  set("--accent-2", mixHex(p.primary, dark ? "#FFFFFF" : "#000000", dark ? 0.16 : 0.14));
+  set("--accent-soft", accentSoft);
+  set("--accent-soft-2", accentSoft2);
+  set("--on-accent", onAccent);
+
+  set("--bg", p.bg);
+  set("--bg-2", p.card);
+  set("--bg-3", dark ? mixHex(p.aux, p.card, 0.35) : mixHex(p.aux, p.card, 0.4));
+  set("--block", dark ? mixHex(p.card, p.bg, 0.45) : mixHex(p.aux, p.card, 0.55));
+  set("--sidebar-bg", dark ? mixHex(p.card, p.bg, 0.4) : mixHex(p.aux, p.card, 0.58));
+  set("--aux", p.aux);
+  set("--emphasis", p.emphasis);
+  set("--theme-color", p.primary);
+
+  set("--text", p.text);
+  set("--text-2", text2);
+  set("--text-3", text3);
+  set("--border", border);
+  set("--border-soft", borderSoft);
+  set("--code-bg", dark ? mixHex(p.bg, "#000000", 0.22) : mixHex(p.bg, p.text, 0.045));
+
+  const shadowTint = dark ? "0, 0, 0" : String(hexToRgb(p.text).join(", "));
+  set("--shadow-sm", `0 1px 2px rgba(${shadowTint}, ${dark ? .35 : .05}), 0 1px 6px rgba(${shadowTint}, ${dark ? .30 : .04})`);
+  set("--shadow", `0 1px 2px rgba(${shadowTint}, ${dark ? .40 : .06}), 0 8px 24px rgba(${shadowTint}, ${dark ? .42 : .06})`);
+  set("--shadow-lg", `0 2px 6px rgba(${shadowTint}, ${dark ? .45 : .08}), 0 20px 48px rgba(${shadowTint}, ${dark ? .55 : .14})`);
+
+  // Status colors: keep semantic red/amber/green, tuned for light/dark legibility.
+  set("--ok", dark ? "#56C796" : "#1F8A5B");
+  set("--warn", dark ? "#E0B050" : "#B77B06");
+  set("--err", dark ? "#FF7B7B" : "#C94040");
+  set("--danger-bg", dark ? mixHex("#FF9B9B", p.card, 0.86) : mixHex("#B3261E", p.card, 0.9));
+  set("--danger-text", dark ? "#FF9B9B" : "#B3261E");
+  set("--danger-border", dark ? "color-mix(in srgb, #FF9B9B 38%, transparent)" : "color-mix(in srgb, #B3261E 30%, transparent)");
+
+  // Terminal (R output) tinted by the active primary color.
+  set("--term-bg", mixHex(p.primary, p.card, dark ? 0.92 : 0.93));
+  set("--term-head", mixHex(p.primary, p.card, dark ? 0.86 : 0.87));
+  set("--term-body", mixHex(p.primary, p.bg, dark ? 0.94 : 0.95));
+  set("--term-prompt", dark ? mixHex(p.emphasis, p.text, 0.25) : mixHex(p.primary, "#000000", 0.15));
+  set("--term-stderr", dark ? "#FF9B9B" : "#B3261E");
+  set("--term-text", dark ? "#F2F4F8" : mixHex(p.text, p.bg, 0.08));
+
+  // Buttons that sit on the primary color, and the close-button hover red.
+  set("--close-hover", dark ? "#E5484D" : "#E5484D");
+}
+
+function applyTheme(theme, accent, preset, customTheme) {
   const root = document.documentElement;
   const sysDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
   const eff = theme === "system" ? (sysDark ? "dark" : "light") : theme;
   root.setAttribute("data-theme", eff);
-  if (accent) root.style.setProperty("--accent", accent);
-  state.theme = theme;
-  state.accent = accent || state.accent;
+  state.theme = theme || state.theme;
+  if (preset) state.themePreset = preset;
+  if (customTheme) state.customTheme = normalizeCustomTheme(customTheme);
+  if (accent) state.accent = accent;
+  applyPalette(getActivePalette(eff), eff);
 }
 if (window.matchMedia) {
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    if (state.theme === "system") applyTheme("system", state.accent);
+    if (state.theme === "system") applyTheme("system", state.accent, state.themePreset, state.customTheme);
   });
 }
 
@@ -140,7 +322,7 @@ async function init() {
   $("#aboutVersion").textContent = st.version;
   $("#aboutRoot").textContent = st.root ? st.root.split(/[\\/]/).filter(Boolean).pop() : "-";
   $("#aboutRoot").title = st.root || "";
-  applyTheme(st.settings.theme || "system", st.settings.accent || "#1B2340");
+  applyTheme(st.settings.theme || "system", st.settings.accent || "#276DC3", st.settings.themePreset || "classic-r", st.settings.customTheme);
   fillSettingsForm(st.settings);
   await refreshTasks();
   setupEvents();
@@ -465,15 +647,109 @@ async function installPythonFlow() {
 }
 
 /* ---------------- settings ---------------- */
-const SWATCHES = ["#1B2340", "#2B3760", "#3E5C76", "#1F8A5B", "#B77B06", "#C94040"];
+function effectiveMode() {
+  if (state.theme === "light" || state.theme === "dark") return state.theme;
+  const sysDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  return sysDark ? "dark" : "light";
+}
 
-function renderSwatches(active) {
-  const sw = $("#swatches");
-  if (!sw) return;
-  const list = Array.from(new Set([...(SWATCHES), ...(active ? [active] : [])]));
-  sw.innerHTML = list
-    .map((c) => `<button class="swatch${c.toLowerCase() === String(active || "").toLowerCase() ? " active" : ""}" data-color="${c}" style="background:${c}" title="${c}" aria-label="强调色 ${c}"></button>`)
-    .join("");
+function themePreviewHTML(pal) {
+  return `
+        <span class="theme-card-preview" style="background:${pal.bg};border-color:${pal.aux}">
+          <span class="theme-card-side" style="background:${pal.card};border-color:${pal.aux}">
+            <i style="background:${pal.primary}"></i>
+            <i style="background:${pal.text2}"></i>
+            <i style="background:${pal.text2}"></i>
+          </span>
+          <span class="theme-card-main">
+            <span class="theme-card-line" style="background:${pal.text}"></span>
+            <span class="theme-card-line short" style="background:${pal.text2}"></span>
+            <span class="theme-card-chips">
+              <b style="background:${pal.primary}"></b>
+              <b style="background:${pal.emphasis}"></b>
+              <b style="background:${pal.aux};border:1px solid ${pal.text2}33"></b>
+            </span>
+          </span>
+        </span>`;
+}
+
+function renderThemePresets() {
+  const wrap = $("#themePresets");
+  if (!wrap) return;
+  const activeId = state.themePreset;
+  const cards = THEME_PRESETS.map((p) => {
+    const pal = p[effectiveMode()];
+    const selected = p.id === activeId;
+    return `
+      <button class="theme-card${selected ? " active" : ""}" data-preset="${p.id}" title="${esc(p.desc)}" aria-label="主题预设 ${esc(p.name)}">
+        ${themePreviewHTML(pal)}
+        <span class="theme-card-name">${esc(p.name)}</span>
+        <span class="theme-card-desc">${esc(p.desc)}</span>
+      </button>`;
+  }).join("");
+  const custom = normalizeCustomTheme(state.customTheme);
+  const cpal = custom[effectiveMode()];
+  const customSelected = activeId === CUSTOM_PRESET_ID;
+  const customCard = `
+    <button class="theme-card theme-card-custom${customSelected ? " active" : ""}" data-preset="${CUSTOM_PRESET_ID}" title="自定义各部分的主题色" aria-label="自定义主题">
+      ${themePreviewHTML(cpal)}
+      <span class="theme-card-name">自定义</span>
+      <span class="theme-card-desc">自由修改背景、卡片、文字与强调色，浅色/深色各配一套。</span>
+    </button>`;
+  wrap.innerHTML = cards + customCard;
+  $$("#themePresets .theme-card").forEach((b) => {
+    b.onclick = () => selectThemePreset(b.dataset.preset);
+  });
+  renderCustomThemePanel();
+}
+
+function renderCustomThemePanel() {
+  const panel = $("#customThemePanel");
+  if (!panel) return;
+  const show = state.themePreset === CUSTOM_PRESET_ID;
+  panel.classList.toggle("hidden", !show);
+  if (!show) return;
+  const custom = normalizeCustomTheme(state.customTheme);
+  const mode = effectiveMode();
+  const pal = custom[mode];
+  const grid = $("#customThemeFields");
+  if (!grid) return;
+  grid.innerHTML = CUSTOM_COLOR_FIELDS.map((f) => `
+    <label class="custom-color-row">
+      <input type="color" data-mode="${mode}" data-key="${f.key}" value="${pal[f.key]}" aria-label="自定义${f.label}" />
+      <span class="custom-color-label">${f.label}</span>
+      <code class="custom-color-hex">${pal[f.key]}</code>
+    </label>`).join("");
+  $$("#customThemeFields input[type=color]").forEach((inp) => {
+    inp.oninput = () => {
+      const m = inp.dataset.mode, k = inp.dataset.key;
+      const next = normalizeCustomTheme(state.customTheme);
+      next[m][k] = inp.value.toUpperCase();
+      state.customTheme = next;
+      const hexEl = inp.parentElement && inp.parentElement.querySelector(".custom-color-hex");
+      if (hexEl) hexEl.textContent = next[m][k];
+      applyTheme(state.theme, state.accent, state.themePreset, state.customTheme);
+      // Update the custom preset preview in place (re-rendering the whole list
+      // would destroy the color input while the native picker is open).
+      const preview = document.querySelector("#themePresets .theme-card-custom .theme-card-preview");
+      if (preview) preview.outerHTML = themePreviewHTML(next[m]);
+      if (state.settings) state.settings.customTheme = state.customTheme;
+      call("SaveSettings", collectSettings()).catch(() => {});
+    };
+  });
+  const modeLabel = $("#customThemeModeLabel");
+  if (modeLabel) modeLabel.textContent = mode === "dark" ? "当前正在编辑：深色" : "当前正在编辑：浅色";
+}
+
+async function selectThemePreset(id) {
+  state.themePreset = id;
+  if (id === CUSTOM_PRESET_ID) state.customTheme = normalizeCustomTheme(state.customTheme);
+  if (state.settings) state.settings.themePreset = id;
+  applyTheme(state.theme, state.accent, id, state.customTheme);
+  renderThemePresets();
+  try { await call("SaveSettings", collectSettings()); } catch (e) {}
+  const name = id === CUSTOM_PRESET_ID ? "自定义" : findPreset(id).name;
+  toast("主题：" + name);
 }
 
 function fillSettingsForm(s) {
@@ -482,8 +758,10 @@ function fillSettingsForm(s) {
   $("#projectRoot").value = s.projectRoot || state.root || "";
   $("#updateOwner").value = s.updateOwner || "";
   $("#updateRepo").value = s.updateRepo || "";
-  $("#accentColor").value = s.accent || "#1B2340";
-  renderSwatches(s.accent || "#1B2340");
+  state.theme = s.theme || "system";
+  state.themePreset = s.themePreset || "classic-r";
+  state.customTheme = normalizeCustomTheme(s.customTheme || state.customTheme);
+  renderThemePresets();
   $$("#themeSeg button").forEach((b) => b.classList.toggle("active", b.dataset.theme === (s.theme || "system")));
   $("#mcpPort").value = s.mcpPort || 8765;
   $("#mcpToken").value = s.mcpToken || "";
@@ -493,7 +771,9 @@ function fillSettingsForm(s) {
 function collectSettings() {
   const s = { ...state.settings };
   s.theme = state.theme;
-  s.accent = $("#accentColor").value;
+  s.themePreset = state.themePreset;
+  s.customTheme = normalizeCustomTheme(state.customTheme);
+  s.accent = s.customTheme[effectiveMode()].primary;
   s.rscriptPath = $("#rscriptPath").value.trim();
   s.pythonPath = $("#pythonPath").value.trim();
   s.updateOwner = $("#updateOwner").value.trim();
@@ -510,9 +790,10 @@ function bindEvents() {
   $("#btnTheme").onclick = async () => {
     const order = ["light", "dark", "system"];
     const next = order[(order.indexOf(state.theme) + 1) % order.length];
-    applyTheme(next, state.accent);
+    applyTheme(next, state.accent, state.themePreset, state.customTheme);
     state.settings.theme = next;
     $$("#themeSeg button").forEach((b) => b.classList.toggle("active", b.dataset.theme === next));
+    renderThemePresets();
     await call("SaveSettings", collectSettings());
     toast("主题：" + ({ light: "浅色", dark: "深色", system: "跟随系统" }[next]));
   };
@@ -653,27 +934,21 @@ function bindEvents() {
 
   // settings
   $$("#themeSeg button").forEach((b) => (b.onclick = async () => {
-    applyTheme(b.dataset.theme, state.accent);
+    applyTheme(b.dataset.theme, state.accent, state.themePreset, state.customTheme);
     state.settings.theme = b.dataset.theme;
     $$("#themeSeg button").forEach((x) => x.classList.toggle("active", x === b));
+    renderThemePresets();
     await call("SaveSettings", collectSettings());
   }));
-  $("#swatches").addEventListener("click", (e) => {
-    const b = e.target.closest(".swatch");
-    if (!b) return;
-    const c = b.dataset.color;
-    $("#accentColor").value = c;
-    applyTheme(state.theme, c);
-    state.accent = c;
-    if (state.settings) state.settings.accent = c;
-    renderSwatches(c);
-    call("SaveSettings", collectSettings()).catch(() => {});
-  });
   $("#btnSaveSettings").onclick = async () => {
     try {
       const saved = await call("SaveSettings", collectSettings());
       state.settings = saved; state.root = saved.projectRoot || state.root;
-      applyTheme(saved.theme, saved.accent);
+      state.theme = saved.theme || "system";
+      state.themePreset = saved.themePreset || "classic-r";
+      state.customTheme = normalizeCustomTheme(saved.customTheme);
+      applyTheme(state.theme, state.accent, state.themePreset, state.customTheme);
+      renderThemePresets();
       $("#projectRoot").value = saved.projectRoot || state.root;
       $("#rootPath").textContent = state.root.split(/[\\/]/).filter(Boolean).pop();
       $("#rootPath").title = state.root;

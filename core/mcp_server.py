@@ -43,7 +43,7 @@ AI-R 是用于运行 R 脚本处理数据/文本文件的个人工作区（项�
 - 新任务的 R 脚本**不要写死绝对路径**：使用相对路径（脚本以项目根目录为工作目录运行），或在 R 中用 `Sys.getenv("AI_R_HOME")` 拼接。
 - 示例：`folder <- file.path(Sys.getenv("AI_R_HOME"), "working_place", "<文件主名>")`。
 - 脚本保存为 UTF-8（Windows 下如需可加 BOM；本环境已验证无 BOM 亦可）。
-- `working_place/` 下已有的历史遗留目录（含 `materail_list` 这类拼写不一致的目录名）保持原样，不要改名或移动；只在其内部继续增改。
+- `working_place/` 下已有的任务目录保持原样，不要改名或移动；只在其内部继续增改。
 
 ## 工具
 - `run_r(script_path, timeout=300)`：运行项目内的 R 脚本。`script_path` 可相对项目根目录或为项目内绝对路径，项目外的路径会被拒绝。返回结构化结果：`ok`、`exit_code`、`stdout`、`stderr`、`timed_out`、`duration_ms`、`script_path`、`cwd`、`error`。

@@ -7,8 +7,8 @@ import (
 
 func TestBuildContainsRequestedContent(t *testing.T) {
 	req := Request{
-		TaskName:  "卫生系统人员统计",
-		DataFiles: []string{"卫生系统人员统计.xlsx", "补充数据.csv"},
+		TaskName:  "示例任务",
+		DataFiles: []string{"示例数据.xlsx", "补充数据.csv"},
 		Outputs:   []string{"森林图", "柱状图", "三线表"},
 		Analysis:  "差异检验/回归",
 		Extra:     "按科室分层展示，并保留完整结果表",
@@ -16,8 +16,8 @@ func TestBuildContainsRequestedContent(t *testing.T) {
 	got := Build(req)
 
 	for _, want := range []string{
-		"卫生系统人员统计",
-		"卫生系统人员统计.xlsx",
+		"示例任务",
+		"示例数据.xlsx",
 		"补充数据.csv",
 		"森林图",
 		"柱状图",
@@ -38,8 +38,8 @@ func TestBuildContainsRequestedContent(t *testing.T) {
 
 func TestBuildHasNoAbsolutePaths(t *testing.T) {
 	req := Request{
-		TaskName:  "卫生系统人员统计",
-		DataFiles: []string{"卫生系统人员统计.xlsx"},
+		TaskName:  "示例任务",
+		DataFiles: []string{"示例数据.xlsx"},
 		Outputs:   RecommendedOutputs(),
 		Analysis:  "描述性统计",
 		Extra:     "结果保存在任务文件夹中",
@@ -64,8 +64,8 @@ func TestBuildHasNoAbsolutePaths(t *testing.T) {
 
 func TestBuildSanitizesPathLikeInputs(t *testing.T) {
 	req := Request{
-		TaskName:  `C:\E\AI-R\working_place\卫生系统人员统计`,
-		DataFiles: []string{`C:/E/AI-R/working_place/卫生系统人员统计/卫生系统人员统计.xlsx`, " 补充.csv ", ""},
+		TaskName:  `/some/machine/working_place/示例任务`,
+		DataFiles: []string{`/some/machine/working_place/示例任务/示例数据.xlsx`, " 补充.csv ", ""},
 		Outputs:   []string{" 柱状图 ", "", "  "},
 		Analysis:  "自定义",
 	}
@@ -74,7 +74,7 @@ func TestBuildSanitizesPathLikeInputs(t *testing.T) {
 	if strings.Contains(strings.ToLower(got), "c:") || strings.Contains(got, "/e/") {
 		t.Fatalf("path leak in prompt:\n%s", got)
 	}
-	for _, want := range []string{"卫生系统人员统计", "卫生系统人员统计.xlsx", "补充.csv", "柱状图", "自定义"} {
+	for _, want := range []string{"示例任务", "示例数据.xlsx", "补充.csv", "柱状图", "自定义"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("prompt missing %q after sanitizing", want)
 		}

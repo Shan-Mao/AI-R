@@ -6,11 +6,11 @@ import (
 )
 
 func TestStdioConfig(t *testing.T) {
-	cfg := GenericStdioConfig(ClientConfigArgs{Root: `C:\E\AI-R`, Python: `C:\E\AI-R\.venv\Scripts\python.exe`, Transport: "stdio"})
-	if !strings.Contains(cfg, "C:/E/AI-R/core/mcp_server.py") {
+	cfg := GenericStdioConfig(ClientConfigArgs{Root: `/demo/project`, Python: `/demo/project/.venv/bin/python`, Transport: "stdio"})
+	if !strings.Contains(cfg, "/demo/project/core/mcp_server.py") {
 		t.Fatalf("script path missing: %s", cfg)
 	}
-	if !strings.Contains(cfg, "AI_R_HOME") || !strings.Contains(cfg, "C:/E/AI-R") {
+	if !strings.Contains(cfg, "AI_R_HOME") || !strings.Contains(cfg, "/demo/project") {
 		t.Fatalf("env missing: %s", cfg)
 	}
 	if !strings.Contains(cfg, `"type": "stdio"`) {
