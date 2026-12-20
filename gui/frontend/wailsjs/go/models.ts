@@ -431,9 +431,15 @@ export namespace updater {
 	export class Status {
 	    currentVersion: string;
 	    configured: boolean;
+	    hasUpdate: boolean;
 	    message: string;
 	    latestVersion?: string;
+	    releaseNotes?: string;
+	    releaseUrl?: string;
+	    publishedAt?: string;
+	    assetName?: string;
 	    downloadUrl?: string;
+	    assetSize?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Status(source);
@@ -443,9 +449,15 @@ export namespace updater {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.currentVersion = source["currentVersion"];
 	        this.configured = source["configured"];
+	        this.hasUpdate = source["hasUpdate"];
 	        this.message = source["message"];
 	        this.latestVersion = source["latestVersion"];
+	        this.releaseNotes = source["releaseNotes"];
+	        this.releaseUrl = source["releaseUrl"];
+	        this.publishedAt = source["publishedAt"];
+	        this.assetName = source["assetName"];
 	        this.downloadUrl = source["downloadUrl"];
+	        this.assetSize = source["assetSize"];
 	    }
 	}
 

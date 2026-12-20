@@ -6,6 +6,10 @@ export function AllScripts() {
   return window['go']['main']['App']['AllScripts']();
 }
 
+export function ApplyUpdate(arg1) {
+  return window['go']['main']['App']['ApplyUpdate'](arg1);
+}
+
 export function BuildPrompt(arg1) {
   return window['go']['main']['App']['BuildPrompt'](arg1);
 }
@@ -16,6 +20,10 @@ export function CheckUpdate() {
 
 export function ChooseRoot() {
   return window['go']['main']['App']['ChooseRoot']();
+}
+
+export function CloseUIOnly() {
+  return window['go']['main']['App']['CloseUIOnly']();
 }
 
 export function CopyText(arg1) {
@@ -36,6 +44,10 @@ export function DetectPython() {
 
 export function DetectR() {
   return window['go']['main']['App']['DetectR']();
+}
+
+export function DownloadUpdate(arg1) {
+  return window['go']['main']['App']['DownloadUpdate'](arg1);
 }
 
 export function ExitApp() {
@@ -104,6 +116,10 @@ export function OpenPythonDownload() {
 
 export function OpenRDownload() {
   return window['go']['main']['App']['OpenRDownload']();
+}
+
+export function OpenReleasePage(arg1) {
+  return window['go']['main']['App']['OpenReleasePage'](arg1);
 }
 
 export function OpenURL(arg1) {

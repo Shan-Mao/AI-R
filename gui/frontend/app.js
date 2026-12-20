@@ -293,6 +293,8 @@ function showPage(name) {
 
 /* ---------------- modal ---------------- */
 function openModal({ title, body, actions }) {
+  const m = $("#modalMask .modal");
+  if (m) m.classList.remove("close-dialog");
   $("#modalTitle").textContent = title || "";
   $("#modalBody").innerHTML = body || "";
   const ac = $("#modalActions");
@@ -306,7 +308,11 @@ function openModal({ title, body, actions }) {
   });
   $("#modalMask").classList.remove("hidden");
 }
-function closeModal() { $("#modalMask").classList.add("hidden"); }
+function closeModal() {
+  const m = $("#modalMask .modal");
+  if (m) m.classList.remove("close-dialog");
+  $("#modalMask").classList.add("hidden");
+}
 $("#modalMask").addEventListener("click", (e) => { if (e.target.id === "modalMask") closeModal(); });
 
 function promptModal(title, value, placeholder) {
@@ -1195,23 +1201,87 @@ async function generatePrompt() {
 
 /* ---------------- close confirmation dialog ---------------- */
 function showCloseDialog() {
-  $("#modalTitle").textContent = "关闭 AI-R";
-  $("#modalBody").innerHTML = `<div class="confirm-warn">关闭前请选择：最小化、仅关闭界面（不关闭 MCP 服务），或完全退出。</div>`;
-  const ac = $("#modalActions");
-  ac.innerHTML = "";
+  const m = $("#modalMask .modal");
+  if (m) m.classList.add("close-dialog");
+
+  const titleEl = $("#modalTitle");
+  titleEl.innerHTML = `
+    <div class="close-head">
+      <span class="close-head-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/>
+        </svg>
+      </span>
+      <div class="close-head-text">
+        <div class="close-head-title">关闭 AI-R</div>
+        <div class="close-head-sub">选择关闭窗口后的运行方式</div>
+      </div>
+      <button type="button" class="close-x-btn" id="closeDialogX" title="取消" aria-label="取消">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/>
+        </svg>
+      </button>
+    </div>`;
+  const xBtn = $("#closeDialogX");
+  if (xBtn) xBtn.onclick = closeModal;
+
+  const bodyEl = $("#modalBody");
+  bodyEl.innerHTML = "";
   const list = document.createElement("div");
   list.className = "choice-list";
-  const mkBtn = (title, desc, cls, fn) => {
+
+  const chevronSvg = `<svg class="choice-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>`;
+  const mkBtn = ({ icon, title, badge, desc, cls, fn }) => {
     const b = document.createElement("button");
+    b.type = "button";
     b.className = "choice-btn" + (cls ? " " + cls : "");
-    b.innerHTML = `<span class="choice-title">${esc(title)}</span><span class="choice-desc">${esc(desc)}</span>`;
+    b.innerHTML = `
+      <span class="choice-ico" aria-hidden="true">${icon}</span>
+      <span class="choice-content">
+        <span class="choice-title-row">
+          <span class="choice-title">${esc(title)}</span>
+          ${badge ? `<span class="choice-badge">${esc(badge)}</span>` : ""}
+        </span>
+        <span class="choice-desc">${esc(desc)}</span>
+      </span>
+      ${chevronSvg}`;
     b.onclick = async () => { closeModal(); try { await fn(); } catch (e) { toast(String(e)); } };
     return b;
   };
-  list.appendChild(mkBtn("最小化到任务栏", "窗口最小化，MCP 服务继续运行。", "", () => call("MinimizeWindow")));
-  list.appendChild(mkBtn("仅关闭界面（不关闭 MCP 服务）", "隐藏窗口，AI-R 在后台继续运行。", "", () => call("HideWindowToTray")));
-  list.appendChild(mkBtn("完全退出", "停止 MCP 服务并退出 AI-R。", "danger-outline", () => call("ExitApp")));
-  ac.appendChild(list);
+
+  list.appendChild(mkBtn({
+    icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 20h8"/><path d="M12 18v2"/><path d="M9 11l3 3 3-3"/></svg>`,
+    title: "最小化到托盘",
+    badge: "推荐",
+    desc: "隐藏窗口到系统托盘，保持 MCP 服务在后台运行，点击托盘图标可随时恢复。",
+    cls: "choice-primary",
+    fn: () => call("HideWindowToTray"),
+  }));
+  list.appendChild(mkBtn({
+    icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="10" y1="13" x2="14" y2="17"/><line x1="14" y1="13" x2="10" y2="17"/></svg>`,
+    title: "仅关闭界面（不关闭 MCP 服务）",
+    desc: "退出桌面界面释放内存，后台 MCP 服务继续运行，下次打开自动接管。",
+    cls: "",
+    fn: () => call("CloseUIOnly"),
+  }));
+  list.appendChild(mkBtn({
+    icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`,
+    title: "完全退出",
+    desc: "停止本地 MCP 服务并完全退出 AI-R。",
+    cls: "choice-danger",
+    fn: () => call("ExitApp"),
+  }));
+  bodyEl.appendChild(list);
+
+  const ac = $("#modalActions");
+  ac.innerHTML = `<span class="close-foot-hint">按 Esc 或点击空白处取消</span>`;
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "btn ghost small";
+  cancelBtn.textContent = "取消";
+  cancelBtn.onclick = closeModal;
+  ac.appendChild(cancelBtn);
+
   $("#modalMask").classList.remove("hidden");
 }
 

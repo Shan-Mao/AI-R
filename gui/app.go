@@ -556,6 +556,18 @@ func (a *App) HideWindowToTray() {
 	}
 }
 
+// CloseUIOnly exits the desktop UI without stopping the background MCP service.
+// Next launch automatically re-attaches via .ai-r/mcp.pid.
+func (a *App) CloseUIOnly() {
+	a.quitting.Store(true)
+	if a.tr != nil {
+		a.tr.Stop()
+	}
+	if a.ctx != nil {
+		wailsruntime.Quit(a.ctx)
+	}
+}
+
 // ExitApp stops the MCP service and quits the application fully.
 func (a *App) ExitApp() {
 	a.quitting.Store(true)

@@ -12,11 +12,15 @@ import {runner} from '../models';
 
 export function AllScripts():Promise<Array<string>>;
 
+export function ApplyUpdate(arg1:string):Promise<void>;
+
 export function BuildPrompt(arg1:promptgen.Request):Promise<string>;
 
 export function CheckUpdate():Promise<updater.Status>;
 
 export function ChooseRoot():Promise<string>;
+
+export function CloseUIOnly():Promise<void>;
 
 export function CopyText(arg1:string):Promise<boolean>;
 
@@ -27,6 +31,8 @@ export function DeletePath(arg1:string):Promise<void>;
 export function DetectPython():Promise<pythonenv.Status>;
 
 export function DetectR():Promise<renv.Status>;
+
+export function DownloadUpdate(arg1:string):Promise<string>;
 
 export function ExitApp():Promise<void>;
 
@@ -61,6 +67,8 @@ export function OpenPath(arg1:string):Promise<void>;
 export function OpenPythonDownload():Promise<void>;
 
 export function OpenRDownload():Promise<void>;
+
+export function OpenReleasePage(arg1:string):Promise<void>;
 
 export function OpenURL(arg1:string):Promise<void>;
 
