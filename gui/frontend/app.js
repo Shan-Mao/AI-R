@@ -12,6 +12,9 @@ const state = {
   selectedFile: null,
   mcpRunning: false,
   mcpPoll: null,
+  showToken: false,
+  rawConfig: "",
+  rawToken: "",
   theme: "system",
   accent: "#1B2340",
 };
@@ -36,6 +39,16 @@ function toast(msg, ms = 2200) {
   clearTimeout(toast._t);
   toast._t = setTimeout(() => t.classList.add("hidden"), ms);
 }
+function kindLabel(k) {
+  return { image: "图片", text: "文本", r: "R 脚本", spreadsheet: "表格", other: "其他" }[k] || "其他";
+}
+
+// Decode literal \uXXXX escapes (e.g. "\u6750\u6599") for display only.
+function decodeUnicodeEscapes(text) {
+  if (!text || !/\\u[0-9a-fA-F]{4}/.test(text)) return text;
+  return text.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+}
+
 function kindIcon(k) {
   const svg = (inner) => `<svg class="file-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
   switch (k) {
@@ -186,6 +199,32 @@ function selectTask(name) {
   $$(".task-card").forEach((c) => c.classList.toggle("active", c.querySelector(".task-name").textContent === name));
   const t = state.tasks.find((x) => x.name === name);
   if (t) renderTaskDetail(t);
+  updateFooterSelection();
+}
+
+function currentTask() {
+  return (state.tasks || []).find((x) => x.name === state.selectedTask) || null;
+}
+
+function currentFile() {
+  const t = currentTask();
+  if (!t || !state.selectedFile) return null;
+  return t.files.find((f) => f.name === state.selectedFile) || null;
+}
+
+function updateFooterSelection() {
+  const f = currentFile();
+  const label = $("#selFileName");
+  const has = !!(f && state.selectedTask);
+  if (label) {
+    label.textContent = has ? `已选：${f.name.split("/").pop()}` : "未选中文件（先点一个文件）";
+    label.title = has ? f.name : "";
+    label.classList.toggle("has-selection", has);
+  }
+  for (const id of ["#btnFileOpen", "#btnFileRename", "#btnFileDelete"]) {
+    const b = $(id);
+    if (b) b.disabled = !has;
+  }
 }
 
 function renderTaskDetail(t) {
@@ -200,56 +239,26 @@ function renderTaskDetail(t) {
     if (state.selectedFile === f.name) tr.classList.add("selected");
     tr.innerHTML = `
       <td><div class="file-name-cell"><span class="file-icon">${kindIcon(f.kind)}</span><span>${esc(f.name)}</span></div></td>
-      <td>${esc(f.kind)}</td>
+      <td><span class="kind-badge kind-${esc(f.kind)}">${esc(kindLabel(f.kind))}</span></td>
       <td>${fmtSize(f.size)}</td>
-      <td>${esc(f.modified || "")}</td>
-      <td><div class="file-actions">
-        <button class="btn small ghost" data-act="run" title="运行"><svg class="ico-svg" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg></button>
-        <button class="btn small ghost" data-act="open" title="用默认程序打开">打开</button>
-        <button class="btn small ghost" data-act="rename" title="重命名">改名</button>
-        <button class="btn small ghost danger" data-act="delete" title="删除">删除</button>
-      </div></td>`;
+      <td class="file-time">${esc(f.modified || "")}</td>`;
     const rel = t.path + "/" + f.name;
-    const act = async (a) => {
+    tr.onclick = () => {
       state.selectedFile = f.name;
       body.querySelectorAll("tr").forEach((x) => x.classList.remove("selected"));
       tr.classList.add("selected");
-      if (a === "open") await call("OpenPath", rel);
-      if (a === "run") {
-        await runScript(rel);
-        showPage("run");
-      }
-      if (a === "rename") {
-        const nn = await promptModal("重命名", f.name, "新名称");
-        if (nn && nn.trim() && nn !== f.name) {
-          try { await call("RenamePath", rel, nn.trim()); toast("已重命名"); await refreshTasks(); }
-          catch (e) { toast("重命名失败：" + e); }
-        }
-      }
-      if (a === "delete") {
-        openModal({
-          title: "确认删除",
-          body: `确定删除 <b>${esc(f.name)}</b> 吗？该操作不可撤销。`,
-          actions: [
-            { label: "取消" },
-            { label: "删除", primary: true, onClick: async () => {
-              try { await call("DeletePath", rel); toast("已删除"); await refreshTasks(); }
-              catch (e) { toast("删除失败：" + e); }
-            } },
-          ],
-        });
-      }
+      updateFooterSelection();
+      previewFile(rel, f);
     };
-    tr.querySelector(".file-name-cell").onclick = () => previewFile(rel, f);
-    tr.querySelectorAll("[data-act]").forEach((b) => (b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act); }));
     body.appendChild(tr);
   }
   if (state.selectedFile) {
     const f = t.files.find((x) => x.name === state.selectedFile);
     if (f) previewFile(t.path + "/" + f.name, f);
   } else {
-    $("#previewPane").innerHTML = `<div class="empty-hint">点击文件以预览（图片 / 文本 / R 脚本 / CSV / Markdown）</div>`;
+    $("#previewPane").innerHTML = `<div class="empty-hint">点击左侧文件以预览（图片 / 文本 / R 脚本 / CSV / Markdown）</div>`;
   }
+  updateFooterSelection();
 }
 
 async function previewFile(rel, f) {
@@ -264,12 +273,13 @@ async function previewFile(rel, f) {
   } else if (f.kind === "text" || f.kind === "r") {
     try {
       const txt = await call("ReadText", rel);
-      pane.innerHTML = `<div class="preview-title">${esc(f.name)}${txt.truncated ? "（已截断）" : ""}</div><pre>${esc(txt.content)}</pre>`;
+      const shown = decodeUnicodeEscapes(txt.content);
+      pane.innerHTML = `<div class="preview-title">${esc(f.name)}${txt.truncated ? "（已截断）" : ""}</div><pre>${esc(shown)}</pre>`;
     } catch (e) {
       pane.innerHTML = `<div class="empty-hint">无法读取文本：${esc(e)}</div>`;
     }
   } else {
-    pane.innerHTML = `<div class="empty-hint">该类型（${esc(f.kind)}）不支持内嵌预览，可点击“打开”用默认程序查看。</div>`;
+    pane.innerHTML = `<div class="empty-hint">该类型（${esc(kindLabel(f.kind))}）不支持内嵌预览，可点击底部“打开”用默认程序查看。</div>`;
   }
 }
 
@@ -342,14 +352,30 @@ function renderRunResult(r) {
 }
 
 /* ---------------- agent page ---------------- */
+function renderAgentConfig() {
+  const el = $("#clientConfig");
+  if (!el) return;
+  const raw = state.rawConfig || "";
+  const token = state.rawToken || "";
+  el.textContent = (!state.showToken && token) ? raw.split(token).join("••••••••••••••••") : raw;
+  const inp = $("#mcpToken");
+  if (inp) {
+    inp.type = state.showToken ? "text" : "password";
+    if (state.rawToken !== undefined) inp.value = state.rawToken || "";
+  }
+}
+
 async function refreshAgentPage() {
   const cfg = await call("GenerateClientConfig");
-  $("#clientConfig").textContent = cfg;
+  state.rawConfig = cfg;
   const prompt = await call("GetAgentPrompt");
   $("#agentPrompt").textContent = prompt;
   const st = await call("GetSettings");
+  state.rawToken = st.mcpToken || "";
+  state.settings = { ...(state.settings || {}), ...st };
   $("#mcpPort").value = st.mcpPort || 8765;
   $("#mcpToken").value = st.mcpToken || "";
+  renderAgentConfig();
   setTransportUI(st.mcpTransport || "stdio");
   await refreshMCPStatus();
   await refreshPythonStatus();
@@ -439,6 +465,17 @@ async function installPythonFlow() {
 }
 
 /* ---------------- settings ---------------- */
+const SWATCHES = ["#1B2340", "#2B3760", "#3E5C76", "#1F8A5B", "#B77B06", "#C94040"];
+
+function renderSwatches(active) {
+  const sw = $("#swatches");
+  if (!sw) return;
+  const list = Array.from(new Set([...(SWATCHES), ...(active ? [active] : [])]));
+  sw.innerHTML = list
+    .map((c) => `<button class="swatch${c.toLowerCase() === String(active || "").toLowerCase() ? " active" : ""}" data-color="${c}" style="background:${c}" title="${c}" aria-label="强调色 ${c}"></button>`)
+    .join("");
+}
+
 function fillSettingsForm(s) {
   $("#rscriptPath").value = s.rscriptPath || "";
   $("#pythonPath").value = s.pythonPath || "";
@@ -446,6 +483,7 @@ function fillSettingsForm(s) {
   $("#updateOwner").value = s.updateOwner || "";
   $("#updateRepo").value = s.updateRepo || "";
   $("#accentColor").value = s.accent || "#1B2340";
+  renderSwatches(s.accent || "#1B2340");
   $$("#themeSeg button").forEach((b) => b.classList.toggle("active", b.dataset.theme === (s.theme || "system")));
   $("#mcpPort").value = s.mcpPort || 8765;
   $("#mcpToken").value = s.mcpToken || "";
@@ -485,6 +523,43 @@ function bindEvents() {
   $("#btnRefreshTasks").onclick = () => refreshFiles(true);
   $("#btnRefreshFiles").onclick = () => refreshFiles(true);
   $("#btnPromptGen").onclick = openPromptModal;
+
+  // footer actions work on the currently selected file
+  const selRel = () => {
+    const f = currentFile();
+    if (!f) { toast("先点一个文件"); return null; }
+    return { f, rel: currentTask().path + "/" + f.name };
+  };
+  $("#btnFileOpen").onclick = async () => {
+    const cur = selRel();
+    if (cur) { try { await call("OpenPath", cur.rel); } catch (e) { toast("打开失败：" + e); } }
+  };
+  $("#btnFileRename").onclick = async () => {
+    const cur = selRel();
+    if (!cur) return;
+    const oldName = cur.f.name;
+    const nn = await promptModal("重命名", oldName, "新名称");
+    if (nn && nn.trim() && nn !== oldName) {
+      try { await call("RenamePath", cur.rel, nn.trim()); toast("已重命名"); await refreshTasks(true); }
+      catch (e) { toast("重命名失败：" + e); }
+    }
+  };
+  $("#btnFileDelete").onclick = () => {
+    const cur = selRel();
+    if (!cur) return;
+    const fullName = cur.f.name;
+    openModal({
+      title: "确认删除",
+      body: `确定删除 <b>${esc(fullName)}</b> 吗？该操作不可撤销。`,
+      actions: [
+        { label: "取消" },
+        { label: "删除", primary: true, onClick: async () => {
+          try { await call("DeletePath", cur.rel); toast("已删除"); state.selectedFile = null; await refreshFiles(true); }
+          catch (e) { toast("删除失败：" + e); }
+        } },
+      ],
+    });
+  };
   $("#btnNewTask").onclick = async () => {
     const name = await promptModal("新建任务文件夹", "", "任务名（即文件主名）");
     if (name && name.trim()) {
@@ -521,6 +596,12 @@ function bindEvents() {
     await refreshAgentPage();
   }));
   $("#btnGenToken").onclick = async () => { $("#mcpToken").value = await call("GenerateToken"); await refreshAgentPage(); };
+  const toggleTokenBtn = $("#btnToggleToken");
+  if (toggleTokenBtn) toggleTokenBtn.onclick = () => {
+    state.showToken = !state.showToken;
+    toggleTokenBtn.title = state.showToken ? "隐藏 Token" : "显示 Token";
+    renderAgentConfig();
+  };
   $("#btnStartMCP").onclick = async () => {
     await call("SaveSettings", collectSettings());
     ensurePythonThen(async () => {
@@ -530,8 +611,9 @@ function bindEvents() {
   };
   $("#btnStopMCP").onclick = async () => { await call("StopMCP"); await refreshMCPStatus(); toast("已停止"); };
   $("#btnCopyConfig").onclick = async () => {
-    const ok = await call("CopyText", $("#clientConfig").textContent);
-    toast(ok ? "配置已复制到剪贴板" : "复制失败");
+    const raw = state.rawConfig || $("#clientConfig").textContent;
+    const ok = await call("CopyText", raw);
+    toast(ok ? "配置已复制到剪贴板（含真实 Token）" : "复制失败");
   };
   $("#btnCopyPrompt").onclick = async () => {
     const ok = await call("CopyText", $("#agentPrompt").textContent);
@@ -576,11 +658,17 @@ function bindEvents() {
     $$("#themeSeg button").forEach((x) => x.classList.toggle("active", x === b));
     await call("SaveSettings", collectSettings());
   }));
-  $("#accentColor").oninput = () => applyTheme(state.theme, $("#accentColor").value);
-  const swatches = ["#1B2340", "#2B3760", "#3E5C76", "#1F8A5B", "#B77B06", "#C94040"];
-  const sw = $("#swatches");
-  sw.innerHTML = swatches.map((c) => `<button class="swatch" data-color="${c}" style="background:${c};width:18px;height:18px;border-radius:50%;border:none;cursor:pointer;margin-right:4px"></button>`).join("");
-  sw.querySelectorAll(".swatch").forEach((b) => (b.onclick = () => { $("#accentColor").value = b.dataset.color; applyTheme(state.theme, b.dataset.color); }));
+  $("#swatches").addEventListener("click", (e) => {
+    const b = e.target.closest(".swatch");
+    if (!b) return;
+    const c = b.dataset.color;
+    $("#accentColor").value = c;
+    applyTheme(state.theme, c);
+    state.accent = c;
+    if (state.settings) state.settings.accent = c;
+    renderSwatches(c);
+    call("SaveSettings", collectSettings()).catch(() => {});
+  });
   $("#btnSaveSettings").onclick = async () => {
     try {
       const saved = await call("SaveSettings", collectSettings());
