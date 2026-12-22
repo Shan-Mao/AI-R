@@ -4,12 +4,14 @@ const G = () => window.go.main.App;
 
 const state = {
   root: "",
-  version: "0.1.0",
+  version: "0.1.1",
   settings: null,
   python: null,
   tasks: [],
   selectedTask: null,
   selectedFile: null,
+  selectedFiles: new Set(),
+  lastFileIdx: -1,
   mcpRunning: false,
   mcpPoll: null,
   showToken: false,
@@ -19,6 +21,19 @@ const state = {
   themePreset: "classic-r",
   accent: "#276DC3",
   customTheme: null,
+  pkgLoaded: false,
+  pkgOptions: null,
+  pkgInstalled: [],
+  pkgInstalledSet: new Set(),
+  pkgStoreItems: [],
+  pkgCategory: "全部",
+  pkgPage: 1,
+  pkgPageSize: 36,
+  pkgTotal: 0,
+  pkgTotalPages: 1,
+  pkgRunning: false,
+  pkgSearchTimer: null,
+  localRVersion: "",
 };
 
 /* ---------------- helpers ---------------- */
@@ -273,7 +288,16 @@ function applyTheme(theme, accent, preset, customTheme) {
   root.setAttribute("data-theme-preset", state.themePreset);
   if (customTheme) state.customTheme = normalizeCustomTheme(customTheme);
   if (accent) state.accent = accent;
-  applyPalette(getActivePalette(eff), eff);
+  const pal = getActivePalette(eff);
+  applyPalette(pal, eff);
+  try {
+    localStorage.setItem("ai-r-splash-theme", JSON.stringify({
+      eff,
+      bg: pal.bg,
+      accent: pal.primary,
+      preset: state.themePreset,
+    }));
+  } catch (_) {}
 }
 if (window.matchMedia) {
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
@@ -285,9 +309,11 @@ if (window.matchMedia) {
 function showPage(name) {
   $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === name));
   $$(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
-  const titles = { files: "任务文件", run: "运行 R", agent: "接入 Agent", settings: "设置", about: "关于与更新" };
+  const titles = { files: "任务文件", run: "运行 R", packages: "R 包", agent: "接入 Agent", settings: "设置", about: "关于与更新" };
   $("#pageTitle").textContent = titles[name] || name;
   if (name === "run") refreshScripts();
+  if (name === "packages") initPackagesPage();
+  if (name === "settings") ensurePkgOptions().then(() => { if (state.settings) fillSettingsForm(state.settings); });
   if (name === "agent") refreshAgentPage();
 }
 
@@ -329,35 +355,79 @@ function promptModal(title, value, placeholder) {
   });
 }
 
+/* ---------------- launch splash ---------------- */
+let __splashDismissed = false;
+function setSplashStatus(text) {
+  const el = $("#splashStatus");
+  if (el) el.textContent = text;
+}
+function dismissSplash() {
+  if (__splashDismissed) return;
+  __splashDismissed = true;
+  const overlay = $("#splashOverlay");
+  const appEl = $("#app");
+  if (overlay) overlay.classList.add("splash-exit");
+  if (appEl) {
+    appEl.classList.remove("app-pre-enter");
+    appEl.classList.add("app-enter");
+  }
+  setTimeout(() => {
+    if (overlay) overlay.classList.add("hidden");
+    // Remove transform after enter animation so position:fixed modals align to viewport.
+    if (appEl) appEl.classList.remove("app-enter");
+  }, 480);
+}
+
 /* ---------------- state / init ---------------- */
 async function init() {
-  const st = await call("GetState");
-  state.root = st.root;
-  state.version = st.version;
-  state.settings = st.settings;
-  state.python = st.python;
-  $("#rootPath").textContent = st.root ? st.root.split(/[\\/]/).filter(Boolean).pop() : "(未找到)";
-  $("#rootPath").title = st.root || "";
-  $("#versionPill").textContent = "v" + st.version;
-  $("#aboutVersion").textContent = st.version;
-  $("#aboutRoot").textContent = st.root ? st.root.split(/[\\/]/).filter(Boolean).pop() : "-";
-  $("#aboutRoot").title = st.root || "";
-  applyTheme(st.settings.theme || "system", st.settings.accent || "#276DC3", st.settings.themePreset || "classic-r", st.settings.customTheme);
-  fillSettingsForm(st.settings);
-  await refreshTasks();
-  setupEvents();
-  bindEvents();
-  refreshRStatus().catch(() => {});
-  refreshPythonStatus().catch(() => {});
-  setupSplitters();
-  bindWindowControls();
-  bindCmdPalette();
+  const splashStart = performance.now();
+  const splashFallback = setTimeout(dismissSplash, 2400);
+  try {
+    setSplashStatus("正在启动工作区…");
+    const st = await call("GetState");
+    state.root = st.root;
+    state.version = st.version;
+    state.settings = st.settings;
+    state.python = st.python;
+    $("#rootPath").textContent = st.root ? st.root.split(/[\\/]/).filter(Boolean).pop() : "(未找到)";
+    $("#rootPath").title = st.root || "";
+    $("#versionPill").textContent = "v" + st.version;
+    $("#aboutVersion").textContent = st.version;
+    $("#aboutRoot").textContent = st.root ? st.root.split(/[\\/]/).filter(Boolean).pop() : "-";
+    $("#aboutRoot").title = st.root || "";
+    applyTheme(st.settings.theme || "system", st.settings.accent || "#276DC3", st.settings.themePreset || "classic-r", st.settings.customTheme);
+    setupEvents();
+    bindEvents();
+    setupSplitters();
+    bindWindowControls();
+    bindCmdPalette();
+    fillSettingsForm(st.settings);
+
+    // Load local tasks and env statuses asynchronously in the background;
+    // do NOT fetch any package mirrors or R-universe API on app startup.
+    setSplashStatus("正在进入工作区…");
+    refreshTasks().catch(() => {});
+    refreshRStatus().catch(() => {});
+    refreshPythonStatus().catch(() => {});
+
+    const elapsed = performance.now() - splashStart;
+    const minDuration = 1480;
+    if (elapsed < minDuration) {
+      await new Promise((r) => setTimeout(r, minDuration - elapsed));
+    }
+    setSplashStatus("已就绪");
+  } catch (e) {
+    console.error("init failed", e);
+  } finally {
+    clearTimeout(splashFallback);
+    dismissSplash();
+  }
   setTimeout(async () => {
     try {
       const u = await call("CheckUpdate");
       if (u && u.hasUpdate) renderUpdateStatus(u);
     } catch (e) {}
-  }, 1200);
+  }, 1500);
 }
 
 /* ---------------- tasks / files ---------------- */
@@ -404,6 +474,8 @@ async function refreshFiles(showToast) {
 function selectTask(name) {
   state.selectedTask = name;
   state.selectedFile = null;
+  state.selectedFiles.clear();
+  state.lastFileIdx = -1;
   $$(".task-card").forEach((c) => c.classList.toggle("active", c.querySelector(".task-name").textContent === name));
   const t = state.tasks.find((x) => x.name === name);
   if (t) renderTaskDetail(t);
@@ -420,19 +492,56 @@ function currentFile() {
   return t.files.find((f) => f.name === state.selectedFile) || null;
 }
 
+function currentSelectedFiles() {
+  const t = currentTask();
+  if (!t) return [];
+  return t.files.filter((f) => state.selectedFiles.has(f.name));
+}
+
+function syncFileSelectionUI() {
+  const t = currentTask();
+  const rows = $$("#fileTableBody tr");
+  rows.forEach((tr) => {
+    const name = tr.dataset.fileName;
+    const isSel = state.selectedFiles.has(name);
+    tr.classList.toggle("selected", isSel);
+    const cb = tr.querySelector(".file-row-check");
+    if (cb) cb.checked = isSel;
+  });
+  const selectAll = $("#fileSelectAll");
+  if (selectAll) {
+    const total = t ? t.files.length : 0;
+    const count = t ? currentSelectedFiles().length : 0;
+    selectAll.disabled = total === 0;
+    selectAll.checked = total > 0 && count === total;
+    selectAll.indeterminate = count > 0 && count < total;
+  }
+  updateFooterSelection();
+}
+
 function updateFooterSelection() {
-  const f = currentFile();
+  const selList = currentSelectedFiles();
+  const count = selList.length;
   const label = $("#selFileName");
-  const has = !!(f && state.selectedTask);
   if (label) {
-    label.textContent = has ? `已选：${f.name.split("/").pop()}` : "未选中文件（先点一个文件）";
-    label.title = has ? f.name : "";
-    label.classList.toggle("has-selection", has);
+    if (count === 0) {
+      label.textContent = "未选中文件（支持勾选、Ctrl/Shift 多选）";
+      label.title = "";
+    } else if (count === 1) {
+      label.textContent = `已选：${selList[0].name.split("/").pop()}`;
+      label.title = selList[0].name;
+    } else {
+      label.textContent = `已选 ${count} 个文件`;
+      label.title = selList.map((f) => f.name).join("\n");
+    }
+    label.classList.toggle("has-selection", count > 0);
   }
-  for (const id of ["#btnFileOpen", "#btnFileRename", "#btnFileDelete"]) {
-    const b = $(id);
-    if (b) b.disabled = !has;
-  }
+  const openBtn = $("#btnFileOpen");
+  const renameBtn = $("#btnFileRename");
+  const delBtn = $("#btnFileDelete");
+  if (openBtn) openBtn.disabled = count === 0;
+  if (renameBtn) renameBtn.disabled = count !== 1;
+  if (delBtn) delBtn.disabled = count === 0;
 }
 
 function renderTaskDetail(t) {
@@ -440,33 +549,75 @@ function renderTaskDetail(t) {
   $("#btnTaskNewFolder").disabled = false;
   $("#btnTaskImport").disabled = false;
   $("#btnTaskReveal").disabled = false;
+
+  // Prune stale selections that no longer exist in this task.
+  const validNames = new Set(t.files.map((f) => f.name));
+  for (const name of Array.from(state.selectedFiles)) {
+    if (!validNames.has(name)) state.selectedFiles.delete(name);
+  }
+  if (state.selectedFile && !validNames.has(state.selectedFile)) {
+    state.selectedFile = null;
+  }
+
   const body = $("#fileTableBody");
   body.innerHTML = "";
-  for (const f of t.files) {
+  t.files.forEach((f, idx) => {
     const tr = document.createElement("tr");
-    if (state.selectedFile === f.name) tr.classList.add("selected");
+    tr.dataset.fileName = f.name;
+    const isSel = state.selectedFiles.has(f.name);
+    if (isSel) tr.classList.add("selected");
     tr.innerHTML = `
+      <td class="file-check-col"><input type="checkbox" class="file-row-check" aria-label="选择 ${esc(f.name)}" ${isSel ? "checked" : ""} /></td>
       <td><div class="file-name-cell"><span class="file-icon">${kindIcon(f.kind)}</span><span>${esc(f.name)}</span></div></td>
       <td><span class="kind-badge kind-${esc(f.kind)}">${esc(kindLabel(f.kind))}</span></td>
       <td>${fmtSize(f.size)}</td>
       <td class="file-time">${esc(f.modified || "")}</td>`;
     const rel = t.path + "/" + f.name;
-    tr.onclick = () => {
+
+    const cb = tr.querySelector(".file-row-check");
+    if (cb) {
+      cb.onclick = (e) => {
+        e.stopPropagation();
+        if (cb.checked) {
+          state.selectedFiles.add(f.name);
+          state.selectedFile = f.name;
+          previewFile(rel, f);
+        } else {
+          state.selectedFiles.delete(f.name);
+        }
+        state.lastFileIdx = idx;
+        syncFileSelectionUI();
+      };
+    }
+
+    tr.onclick = (e) => {
+      if (e.shiftKey && state.lastFileIdx >= 0 && state.lastFileIdx < t.files.length) {
+        const start = Math.min(state.lastFileIdx, idx);
+        const end = Math.max(state.lastFileIdx, idx);
+        if (!e.ctrlKey && !e.metaKey) state.selectedFiles.clear();
+        for (let i = start; i <= end; i++) state.selectedFiles.add(t.files[i].name);
+      } else if (e.ctrlKey || e.metaKey) {
+        if (state.selectedFiles.has(f.name)) state.selectedFiles.delete(f.name);
+        else state.selectedFiles.add(f.name);
+      } else {
+        state.selectedFiles.clear();
+        state.selectedFiles.add(f.name);
+      }
       state.selectedFile = f.name;
-      body.querySelectorAll("tr").forEach((x) => x.classList.remove("selected"));
-      tr.classList.add("selected");
-      updateFooterSelection();
+      state.lastFileIdx = idx;
+      syncFileSelectionUI();
       previewFile(rel, f);
     };
     body.appendChild(tr);
-  }
+  });
+
   if (state.selectedFile) {
     const f = t.files.find((x) => x.name === state.selectedFile);
     if (f) previewFile(t.path + "/" + f.name, f);
   } else {
     $("#previewPane").innerHTML = `<div class="empty-hint">点击左侧文件以预览（图片 / 文本 / R 脚本 / CSV / Markdown）</div>`;
   }
-  updateFooterSelection();
+  syncFileSelectionUI();
 }
 
 async function previewFile(rel, f) {
@@ -613,6 +764,11 @@ async function refreshRStatus() {
   try {
     const r = await call("DetectR");
     state.r = r;
+    if (r && r.installed && r.version) {
+      const m = String(r.version).match(/(\d+\.\d+(?:\.\d+)?)/);
+      if (m) state.localRVersion = m[1];
+    }
+    updateLocalRVersionBadges();
     const el = $("#rStatusText");
     if (el) {
       el.innerHTML = r.installed
@@ -794,6 +950,13 @@ function fillSettingsForm(s) {
   $("#mcpPort").value = s.mcpPort || 8765;
   $("#mcpToken").value = s.mcpToken || "";
   setTransportUI(s.mcpTransport || "stdio");
+  const mirrorUrl = s.cranMirror || "https://mirrors.tuna.tsinghua.edu.cn/CRAN/";
+  const mirrorInp = $("#cranMirrorUrl");
+  if (mirrorInp) mirrorInp.value = mirrorUrl;
+  syncMirrorPresetSelect(mirrorUrl);
+  const srcSel = $("#pkgSearchSource");
+  if (srcSel) srcSel.value = s.pkgSearchSource || "auto";
+  updatePkgMirrorBadge();
 }
 
 function collectSettings() {
@@ -807,6 +970,10 @@ function collectSettings() {
   s.mcpTransport = state.settings.mcpTransport || "stdio";
   s.mcpPort = parseInt($("#mcpPort").value || "8765", 10);
   s.mcpToken = $("#mcpToken").value.trim();
+  const mirrorInp = $("#cranMirrorUrl");
+  if (mirrorInp) s.cranMirror = mirrorInp.value.trim() || "https://mirrors.tuna.tsinghua.edu.cn/CRAN/";
+  const srcSel = $("#pkgSearchSource");
+  if (srcSel) s.pkgSearchSource = srcSel.value || "auto";
   return s;
 }
 
@@ -831,19 +998,38 @@ function bindEvents() {
   $("#btnRefreshFiles").onclick = () => refreshFiles(true);
   $("#btnPromptGen").onclick = openPromptModal;
 
-  // footer actions work on the currently selected file
-  const selRel = () => {
-    const f = currentFile();
-    if (!f) { toast("先点一个文件"); return null; }
-    return { f, rel: currentTask().path + "/" + f.name };
+  // select all checkbox in file table header
+  const fileSelectAll = $("#fileSelectAll");
+  if (fileSelectAll) {
+    fileSelectAll.onchange = () => {
+      const t = currentTask();
+      if (!t) return;
+      if (fileSelectAll.checked) {
+        t.files.forEach((f) => state.selectedFiles.add(f.name));
+      } else {
+        state.selectedFiles.clear();
+      }
+      syncFileSelectionUI();
+    };
+  }
+
+  // footer actions work on single or multiple selected files
+  const selListRel = () => {
+    const t = currentTask();
+    const list = currentSelectedFiles();
+    if (!t || !list.length) { toast("先选择文件"); return []; }
+    return list.map((f) => ({ f, rel: t.path + "/" + f.name }));
   };
   $("#btnFileOpen").onclick = async () => {
-    const cur = selRel();
-    if (cur) { try { await call("OpenPath", cur.rel); } catch (e) { toast("打开失败：" + e); } }
+    const items = selListRel();
+    for (const cur of items) {
+      try { await call("OpenPath", cur.rel); } catch (e) { toast("打开失败：" + e); }
+    }
   };
   $("#btnFileRename").onclick = async () => {
-    const cur = selRel();
-    if (!cur) return;
+    const items = selListRel();
+    if (items.length !== 1) return;
+    const cur = items[0];
     const oldName = cur.f.name;
     const nn = await promptModal("重命名", oldName, "新名称");
     if (nn && nn.trim() && nn !== oldName) {
@@ -852,17 +1038,29 @@ function bindEvents() {
     }
   };
   $("#btnFileDelete").onclick = () => {
-    const cur = selRel();
-    if (!cur) return;
-    const fullName = cur.f.name;
+    const items = selListRel();
+    if (!items.length) return;
+    const previewNames = items.slice(0, 8).map((x) => `<b>${esc(x.f.name)}</b>`).join("、");
+    const more = items.length > 8 ? ` 等共 <b>${items.length}</b> 个文件` : "";
+    const msg = items.length === 1
+      ? `确定删除 ${previewNames} 吗？该操作不可撤销。`
+      : `确定删除 ${previewNames}${more} 吗？该操作不可撤销。`;
     openModal({
-      title: "确认删除",
-      body: `确定删除 <b>${esc(fullName)}</b> 吗？该操作不可撤销。`,
+      title: items.length === 1 ? "确认删除" : `确认批量删除（${items.length} 个）`,
+      body: msg,
       actions: [
         { label: "取消" },
         { label: "删除", primary: true, onClick: async () => {
-          try { await call("DeletePath", cur.rel); toast("已删除"); state.selectedFile = null; await refreshFiles(true); }
-          catch (e) { toast("删除失败：" + e); }
+          let okCount = 0;
+          for (const cur of items) {
+            try { await call("DeletePath", cur.rel); okCount++; }
+            catch (e) { toast(`删除 ${cur.f.name} 失败：` + e); }
+          }
+          state.selectedFile = null;
+          state.selectedFiles.clear();
+          state.lastFileIdx = -1;
+          toast(items.length === 1 ? "已删除" : `已删除 ${okCount} 个文件`);
+          await refreshFiles(true);
         } },
       ],
     });
@@ -954,6 +1152,9 @@ function bindEvents() {
   const btnClear = $("#btnClearTerminal");
   if (btnClear) btnClear.onclick = termReset;
 
+  // packages page events
+  bindPackagesEvents();
+
   // prompt modal data files (multi-select)
   const pgDataEl = $("#pgDataFiles");
   if (pgDataEl) pgDataEl.addEventListener("change", () => { generatePrompt(); });
@@ -978,6 +1179,10 @@ function bindEvents() {
       $("#projectRoot").value = saved.projectRoot || state.root;
       $("#rootPath").textContent = state.root.split(/[\\/]/).filter(Boolean).pop();
       $("#rootPath").title = state.root;
+      syncMirrorPresetSelect(saved.cranMirror);
+      updatePkgMirrorBadge();
+      const storeSrc = $("#pkgStoreSearchSrc");
+      if (storeSrc) storeSrc.value = saved.pkgSearchSource || "auto";
       toast("设置已保存");
     } catch (e) { toast("保存失败：" + e); }
   };
@@ -1045,6 +1250,11 @@ function bindEvents() {
       if (!payload) return;
       if (payload.stream === "stderr") termAppend(payload.text + "\n", "term-stderr");
       else termAppend(payload.text + "\n", "");
+    });
+    window.runtime.EventsOn("rpkg:log", (payload) => {
+      if (!payload) return;
+      if (payload.stream === "stderr") pkgTermAppend(payload.text + "\n", "term-stderr");
+      else pkgTermAppend(payload.text + "\n", "");
     });
     window.runtime.EventsOn("mcp:auto-attached", () => {
       refreshMCPStatus().catch(() => {});
@@ -1175,6 +1385,12 @@ function fillPgDataFiles() {
   const box = $("#pgDataFiles");
   if (!box) return;
   const prev = new Set(Array.from(box.querySelectorAll("input[type=checkbox]:checked")).map((x) => x.value));
+  // Pre-check data files that are currently multi-selected in the task file list.
+  if (prev.size === 0 && taskName === state.selectedTask && state.selectedFiles && state.selectedFiles.size > 0) {
+    for (const full of state.selectedFiles) {
+      prev.add(full.split("/").pop());
+    }
+  }
   box.innerHTML = "";
   if (t) {
     for (const f of t.files) {
@@ -1465,7 +1681,7 @@ const cmdState = { items: [], filtered: [], sel: 0, open: false };
 function cmdCollect() {
   const items = [];
   const pages = [
-    ["任务文件", "files"], ["运行 R", "run"], ["接入 Agent", "agent"],
+    ["任务文件", "files"], ["运行 R", "run"], ["R 包", "packages"], ["接入 Agent", "agent"],
     ["设置", "settings"], ["关于与更新", "about"],
   ];
   pages.forEach(([label, page]) => items.push({ group: "页面", label, sub: "", run: () => showPage(page) }));
@@ -1482,6 +1698,8 @@ function cmdCollect() {
           showPage("files");
           selectTask(t.name);
           state.selectedFile = f.name;
+          state.selectedFiles.clear();
+          state.selectedFiles.add(f.name);
           renderTaskDetail(t);
           previewFile(rel, f);
         },
@@ -1657,6 +1875,546 @@ async function startUpdateDownload() {
     if (btnCancel) { btnCancel.classList.add("hidden"); btnCancel.disabled = false; }
     if (btnSkip) btnSkip.classList.remove("hidden");
   }
+}
+
+/* ---------------- R packages & store ---------------- */
+function updateLocalRVersionBadges() {
+  let ver = state.localRVersion || "";
+  if (!ver && state.r && state.r.installed && state.r.version) {
+    const m = String(state.r.version).match(/(\d+\.\d+(?:\.\d+)?)/);
+    if (m) ver = m[1];
+  }
+  const text = ver ? `本地 R ${ver}` : "未检测到 R";
+  for (const id of ["#pkgLocalRVer1", "#pkgLocalRVer2"]) {
+    const el = $(id);
+    if (!el) continue;
+    el.textContent = text;
+    el.classList.toggle("missing", !ver);
+    el.title = ver ? `当前本地 R 语言版本：${ver}（不兼容的包版本将标红提示）` : "未检测到本地 R 环境";
+  }
+}
+
+function getPkgOpts() {
+  return state.pkgOptions || { mirrors: [], searchSources: [], categories: ["全部"], localRVersion: "" };
+}
+
+function fillPkgSettingsOptions() {
+  const opts = getPkgOpts();
+  if (opts.localRVersion) state.localRVersion = opts.localRVersion;
+  updateLocalRVersionBadges();
+  const mp = $("#cranMirrorPreset");
+  if (mp) {
+    mp.innerHTML = "";
+    for (const m of (opts.mirrors || [])) {
+      const o = document.createElement("option");
+      o.value = m.url;
+      o.textContent = `[${m.region}] ${m.name}`;
+      mp.appendChild(o);
+    }
+    const cust = document.createElement("option");
+    cust.value = "__custom__";
+    cust.textContent = "自定义源 URL";
+    mp.appendChild(cust);
+  }
+  const fillSrcSelect = (el) => {
+    if (!el) return;
+    el.innerHTML = "";
+    for (const s of (opts.searchSources || [])) {
+      const o = document.createElement("option");
+      o.value = s.id;
+      o.textContent = s.name;
+      el.appendChild(o);
+    }
+  };
+  fillSrcSelect($("#pkgSearchSource"));
+  fillSrcSelect($("#pkgStoreSearchSrc"));
+  renderPkgCategories();
+}
+
+function syncMirrorPresetSelect(url) {
+  const mp = $("#cranMirrorPreset");
+  if (!mp) return;
+  const norm = (u) => String(u || "").trim().replace(/\/+$/, "").toLowerCase();
+  const target = norm(url);
+  const found = (getPkgOpts().mirrors || []).find((m) => norm(m.url) === target);
+  mp.value = found ? found.url : "__custom__";
+}
+
+function updatePkgMirrorBadge() {
+  const badge = $("#btnPkgMirrorHint");
+  if (!badge) return;
+  const url = (state.settings && state.settings.cranMirror) || "https://mirrors.tuna.tsinghua.edu.cn/CRAN/";
+  const norm = (u) => String(u || "").trim().replace(/\/+$/, "").toLowerCase();
+  const found = (getPkgOpts().mirrors || []).find((m) => norm(m.url) === norm(url));
+  let label = "自定义镜像";
+  if (found) label = found.name.split("（")[0];
+  else {
+    try { label = new URL(url).host; } catch (_) {}
+  }
+  badge.textContent = "下载源：" + label;
+}
+
+function renderPkgCategories() {
+  const wrap = $("#pkgStoreCats");
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  for (const cat of (getPkgOpts().categories || ["全部"])) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "tag" + (state.pkgCategory === cat ? " active" : "");
+    b.textContent = cat;
+    b.onclick = () => {
+      state.pkgCategory = cat;
+      $$("#pkgStoreCats .tag").forEach((x) => x.classList.toggle("active", x.textContent === cat));
+      searchPkgStore(1);
+    };
+    wrap.appendChild(b);
+  }
+}
+
+let __pkgOptsPromise = null;
+async function ensurePkgOptions() {
+  if (state.pkgOptions) return state.pkgOptions;
+  if (!__pkgOptsPromise) {
+    __pkgOptsPromise = call("GetPkgOptions")
+      .then((opts) => {
+        state.pkgOptions = opts;
+        fillPkgSettingsOptions();
+        return opts;
+      })
+      .catch(() => null)
+      .finally(() => { __pkgOptsPromise = null; });
+  }
+  return __pkgOptsPromise;
+}
+
+async function initPackagesPage() {
+  await ensurePkgOptions();
+  updatePkgMirrorBadge();
+  const storeSrc = $("#pkgStoreSearchSrc");
+  if (storeSrc && state.settings) storeSrc.value = state.settings.pkgSearchSource || "auto";
+  if (!state.pkgLoaded) {
+    await refreshInstalledPkgs(false);
+    state.pkgLoaded = true;
+  }
+}
+
+function setPkgTermExpanded(expand) {
+  const panel = $("#pkgTerminalPanel");
+  const arrow = $("#pkgTermArrow");
+  if (!panel) return;
+  panel.classList.toggle("collapsed", !expand);
+  if (arrow) arrow.textContent = expand ? "▾" : "▸";
+}
+
+function pkgTermAppend(text, cls) {
+  const pre = $("#pkgTerminal");
+  if (!pre) return;
+  const span = document.createElement("span");
+  if (cls) span.className = cls;
+  span.textContent = text;
+  pre.appendChild(span);
+  pre.scrollTop = pre.scrollHeight;
+}
+
+function pkgTermReset() {
+  const pre = $("#pkgTerminal");
+  if (pre) pre.textContent = "";
+}
+
+function setPkgRunningUI(running, statusText) {
+  state.pkgRunning = running;
+  const cancelBtn = $("#btnPkgCancel");
+  if (cancelBtn) cancelBtn.classList.toggle("hidden", !running);
+  const st = $("#pkgTermStatus");
+  if (st && statusText !== undefined) st.textContent = statusText;
+  $$("#pkgStoreGrid .pkg-install-btn").forEach((b) => { b.disabled = running; });
+  $$("#pkgInstalledBody .pkg-uninstall-btn").forEach((b) => { b.disabled = running; });
+}
+
+async function refreshInstalledPkgs(showToast) {
+  const cnt = $("#pkgCountText");
+  if (cnt) cnt.textContent = "正在读取…";
+  try {
+    const list = await call("ListInstalledPackages");
+    state.pkgInstalled = Array.isArray(list) ? list : [];
+    state.pkgInstalledSet = new Set(state.pkgInstalled.map((p) => p.name));
+    renderInstalledPkgs();
+    if (state.pkgStoreItems.length) renderPkgStoreGrid();
+    if (showToast) toast("已刷新 R 包列表");
+  } catch (e) {
+    if (cnt) cnt.textContent = "读取失败";
+    const body = $("#pkgInstalledBody");
+    if (body) body.innerHTML = `<tr><td colspan="6" class="empty-hint">${esc(String(e))}</td></tr>`;
+  }
+}
+
+function renderInstalledPkgs() {
+  const body = $("#pkgInstalledBody");
+  if (!body) return;
+  const q = ($("#pkgFilterInput") && $("#pkgFilterInput").value || "").trim().toLowerCase();
+  const showBuiltin = !!($("#pkgShowBuiltin") && $("#pkgShowBuiltin").checked);
+  const all = state.pkgInstalled || [];
+  let userCount = 0, builtinCount = 0;
+  for (const p of all) { if (p.isBuiltin) builtinCount++; else userCount++; }
+  const cnt = $("#pkgCountText");
+  if (cnt) cnt.textContent = `用户包 ${userCount} · 系统内置 ${builtinCount}`;
+
+  const filtered = all.filter((p) => {
+    if (!showBuiltin && p.isBuiltin) return false;
+    if (!q) return true;
+    return p.name.toLowerCase().includes(q) || (p.title || "").toLowerCase().includes(q);
+  });
+
+  body.innerHTML = "";
+  if (!filtered.length) {
+    const hint = all.length === 0
+      ? "未检测到已安装的 R 包"
+      : (!showBuiltin && userCount === 0
+          ? "当前暂无用户安装的 R 包，可点击右上角「R 包商店」下载，或勾选「显示系统内置包」。"
+          : "没有匹配的 R 包");
+    body.innerHTML = `<tr><td colspan="6" class="empty-hint">${esc(hint)}</td></tr>`;
+    return;
+  }
+  for (const p of filtered) {
+    const tr = document.createElement("tr");
+    const typeBadge = p.isBuiltin
+      ? `<span class="pkg-badge builtin">系统内置</span>`
+      : `<span class="pkg-badge user">用户包</span>`;
+    const actionHtml = p.isBuiltin
+      ? `<button class="btn ghost small" disabled>内置</button>`
+      : `<button class="btn danger small pkg-uninstall-btn" data-pkg="${esc(p.name)}" data-lib="${esc(p.libPath || "")}" ${state.pkgRunning ? "disabled" : ""}>卸载</button>`;
+    const incompat = p.rCompat === false;
+    const rverTitle = incompat
+      ? `与当前本地 R ${state.localRVersion || ""} 不兼容（要求：${p.rVersion}）`
+      : "适配 R 语言版本";
+    tr.innerHTML = `
+      <td class="pkg-name-bold" title="${esc(p.name)}">${esc(p.name)}</td>
+      <td>${esc(p.version)}</td>
+      <td>${typeBadge}</td>
+      <td title="${esc(p.title || "")}">${esc(p.title || "—")}</td>
+      <td><span class="pkg-badge rver${incompat ? " incompat" : ""}" title="${esc(rverTitle)}">${esc(p.rVersion || "通用")}</span></td>
+      <td>${actionHtml}</td>`;
+    body.appendChild(tr);
+  }
+  $$("#pkgInstalledBody .pkg-uninstall-btn").forEach((b) => {
+    b.onclick = () => confirmUninstallPkg(b.dataset.pkg, b.dataset.lib);
+  });
+}
+
+function confirmUninstallPkg(name, libPath) {
+  openModal({
+    title: "卸载 R 包",
+    body: `确定要卸载 <b>${esc(name)}</b> 吗？卸载后依赖该包的脚本将无法运行。`,
+    actions: [
+      { label: "取消" },
+      { label: "确定卸载", primary: true, onClick: () => runUninstallPkg(name, libPath) },
+    ],
+  });
+}
+
+async function runUninstallPkg(name, libPath) {
+  setPkgTermExpanded(true);
+  pkgTermReset();
+  pkgTermAppend(`$ 卸载 R 包：${name}\n`, "term-prompt");
+  setPkgRunningUI(true, `正在卸载 ${name}…`);
+  try {
+    const r = await call("UninstallPackage", name, libPath || "");
+    if (r.cancelled) {
+      pkgTermAppend("\n[已取消] 操作已终止。\n", "term-stderr");
+      setPkgRunningUI(false, `已取消卸载 ${name}`);
+      toast("已取消卸载");
+    } else if (r.ok) {
+      setPkgRunningUI(false, `卸载成功：${name}（${r.durationMs || 0} ms）`);
+      toast(`已卸载 ${name}`);
+      await refreshInstalledPkgs(false);
+    } else {
+      pkgTermAppend("\n[失败] " + (r.error || "未知错误") + "\n", "term-stderr");
+      setPkgRunningUI(false, `卸载失败：${name}`);
+      toast("卸载失败，请查看终端日志");
+    }
+  } catch (e) {
+    pkgTermAppend("\n[错误] " + String(e) + "\n", "term-stderr");
+    setPkgRunningUI(false, `卸载出错：${name}`);
+    toast("卸载出错：" + e);
+  }
+}
+
+async function runInstallPkg(name, repoURL) {
+  name = String(name || "").trim();
+  if (!name) return;
+  setPkgTermExpanded(true);
+  pkgTermReset();
+  pkgTermAppend(`$ 安装 R 包：${name}\n`, "term-prompt");
+  setPkgRunningUI(true, `正在安装 ${name}…`);
+  try {
+    const r = await call("InstallPackage", name, repoURL || "");
+    if (r.cancelled) {
+      pkgTermAppend("\n[已取消] 安装已终止。\n", "term-stderr");
+      setPkgRunningUI(false, `已取消安装 ${name}`);
+      toast("已取消安装");
+    } else if (r.ok) {
+      setPkgRunningUI(false, `安装成功：${name}（${r.durationMs || 0} ms）`);
+      toast(`安装成功：${name}`);
+      await refreshInstalledPkgs(false);
+    } else {
+      pkgTermAppend("\n[失败] " + (r.error || "未知错误") + "\n", "term-stderr");
+      setPkgRunningUI(false, `安装失败：${name}`);
+      toast("安装失败，请查看终端日志");
+    }
+  } catch (e) {
+    pkgTermAppend("\n[错误] " + String(e) + "\n", "term-stderr");
+    setPkgRunningUI(false, `安装出错：${name}`);
+    toast("安装出错：" + e);
+  }
+}
+
+function showPkgSubView(view) {
+  const isStore = view === "store";
+  $("#pkgInstalledView").classList.toggle("hidden", isStore);
+  $("#pkgStoreView").classList.toggle("hidden", !isStore);
+  if (isStore) {
+    updatePkgMirrorBadge();
+    if (!state.pkgStoreItems.length) searchPkgStore();
+  }
+}
+
+async function searchPkgStore(page) {
+  const targetPage = Math.max(1, parseInt(page || 1, 10) || 1);
+  state.pkgPage = targetPage;
+  const grid = $("#pkgStoreGrid");
+  const wrap = $("#pkgStoreGridWrap");
+  const note = $("#pkgStoreNote");
+  const pager = $("#pkgStorePager");
+  const q = ($("#pkgStoreQuery") && $("#pkgStoreQuery").value || "").trim();
+  const srcEl = $("#pkgStoreSearchSrc");
+  const src = (srcEl && srcEl.value) || (state.settings && state.settings.pkgSearchSource) || "auto";
+  if (note) { note.textContent = "正在搜索…"; note.classList.remove("warn"); }
+  if (grid) grid.innerHTML = `<div class="empty-hint">正在检索 R 包仓库…</div>`;
+  try {
+    const res = await call("SearchPackages", q, state.pkgCategory || "全部", src, targetPage, state.pkgPageSize);
+    state.pkgStoreItems = (res && res.items) || [];
+    state.pkgTotal = (res && res.total) || state.pkgStoreItems.length;
+    state.pkgPage = (res && res.page) || targetPage;
+    state.pkgTotalPages = (res && res.totalPages) || 1;
+    if (note) {
+      let msg = `当前搜索源：${(res && res.usedSource) || src} · 共 ${state.pkgTotal} 项（第 ${state.pkgPage} / ${state.pkgTotalPages} 页）`;
+      if (res && res.fallbackNote) {
+        msg = `${res.fallbackNote}（${msg}）`;
+        note.classList.add("warn");
+      }
+      note.textContent = msg;
+    }
+    renderPkgStoreGrid();
+    renderPkgPager();
+    if (wrap) wrap.scrollTop = 0;
+  } catch (e) {
+    state.pkgStoreItems = [];
+    state.pkgTotal = 0;
+    state.pkgTotalPages = 1;
+    if (pager) pager.classList.add("hidden");
+    if (note) { note.textContent = "搜索失败：" + String(e); note.classList.add("warn"); }
+    if (grid) grid.innerHTML = `<div class="empty-hint">无法获取包列表，可在上方切换搜索源，或使用「按包名直装」。</div>`;
+  }
+}
+
+function renderPkgPager() {
+  const pager = $("#pkgStorePager");
+  const info = $("#pkgPagerInfo");
+  const actions = $("#pkgPagerActions");
+  if (!pager || !info || !actions) return;
+  if (state.pkgTotalPages <= 1) {
+    pager.classList.add("hidden");
+    return;
+  }
+  pager.classList.remove("hidden");
+  info.textContent = `第 ${state.pkgPage} / ${state.pkgTotalPages} 页 · 共 ${state.pkgTotal} 项`;
+  actions.innerHTML = "";
+
+  const addBtn = (label, page, disabled, active) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn ghost small pkg-pager-btn" + (active ? " active" : "");
+    b.textContent = label;
+    b.disabled = !!disabled;
+    if (!disabled && !active) b.onclick = () => searchPkgStore(page);
+    actions.appendChild(b);
+  };
+
+  addBtn("上一页", state.pkgPage - 1, state.pkgPage <= 1, false);
+  const start = Math.max(1, state.pkgPage - 2);
+  const end = Math.min(state.pkgTotalPages, start + 4);
+  const realStart = Math.max(1, end - 4);
+  if (realStart > 1) {
+    addBtn("1", 1, false, false);
+    if (realStart > 2) {
+      const dots = document.createElement("span");
+      dots.className = "muted";
+      dots.textContent = "…";
+      actions.appendChild(dots);
+    }
+  }
+  for (let p = realStart; p <= end; p++) {
+    addBtn(String(p), p, false, p === state.pkgPage);
+  }
+  if (end < state.pkgTotalPages) {
+    if (end < state.pkgTotalPages - 1) {
+      const dots = document.createElement("span");
+      dots.className = "muted";
+      dots.textContent = "…";
+      actions.appendChild(dots);
+    }
+    addBtn(String(state.pkgTotalPages), state.pkgTotalPages, false, false);
+  }
+  addBtn("下一页", state.pkgPage + 1, state.pkgPage >= state.pkgTotalPages, false);
+}
+
+function renderPkgStoreGrid() {
+  const grid = $("#pkgStoreGrid");
+  if (!grid) return;
+  const items = state.pkgStoreItems || [];
+  if (!items.length) {
+    grid.innerHTML = `<div class="empty-hint">未找到匹配的 R 包，可换个关键词、切换分类或点击「按包名直装」。</div>`;
+    return;
+  }
+  grid.innerHTML = "";
+  for (const p of items) {
+    const installed = state.pkgInstalledSet.has(p.name);
+    const srcCls = p.source === "CRAN" ? "src-cran" : (p.source === "Bioconductor" ? "src-bioc" : "src-univ");
+    const card = document.createElement("div");
+    card.className = "pkg-card";
+    const incompat = p.rCompat === false;
+    const rverTitle = incompat
+      ? `与当前本地 R ${state.localRVersion || ""} 不兼容（要求：${p.rVersion}）`
+      : "适配 R 语言版本";
+    card.innerHTML = `
+      <div class="pkg-card-head">
+        <span class="pkg-card-name" title="${esc(p.name)}">${esc(p.name)}</span>
+        <span class="pkg-card-ver">${esc(p.version || "")}</span>
+        <span class="pkg-badge ${srcCls}">${esc(p.source || "CRAN")}</span>
+      </div>
+      <div class="pkg-card-meta">
+        <span class="pkg-badge cat">${esc(p.category || "其他")}</span>
+        <span class="pkg-badge rver${incompat ? " incompat" : ""}" title="${esc(rverTitle)}">${esc(p.rVersion || "通用")}</span>
+      </div>
+      <div class="pkg-card-title" title="${esc(p.title || "")}">${esc(p.title || p.name)}</div>
+      <div class="pkg-card-desc" title="${esc(p.description || "")}">${esc(p.description || "暂无简介")}</div>
+      <div class="pkg-card-foot">
+        <span class="pkg-card-author" title="${esc(p.author || p.license || "")}">${esc(p.author || p.license || "")}</span>
+        <button type="button" class="btn ${installed ? "ghost" : "primary"} small pkg-install-btn" data-pkg="${esc(p.name)}" data-repo="${esc(p.repoUrl || "")}" ${state.pkgRunning ? "disabled" : ""}>${installed ? "已安装" : "安装"}</button>
+      </div>`;
+    grid.appendChild(card);
+  }
+  $$("#pkgStoreGrid .pkg-install-btn").forEach((b) => {
+    b.onclick = () => runInstallPkg(b.dataset.pkg, b.dataset.repo);
+  });
+}
+
+async function installLocalPkgFlow() {
+  if (state.pkgRunning) return toast("当前已有 R 包任务正在执行，请稍候");
+  let filePath = "";
+  try {
+    filePath = await call("ChooseLocalPkgFile");
+  } catch (e) {
+    return toast("选择文件失败：" + e);
+  }
+  if (!filePath) return;
+  const fileName = String(filePath).split(/[\\/]/).pop();
+  setPkgTermExpanded(true);
+  pkgTermReset();
+  pkgTermAppend(`$ 从本地安装：${fileName}\n`, "term-prompt");
+  setPkgRunningUI(true, `正在从本地安装 ${fileName}…`);
+  try {
+    const r = await call("InstallLocalPackage", filePath);
+    if (r.cancelled) {
+      pkgTermAppend("\n[已取消] 本地安装已终止。\n", "term-stderr");
+      setPkgRunningUI(false, `已取消本地安装 ${fileName}`);
+      toast("已取消本地安装");
+    } else if (r.ok) {
+      setPkgRunningUI(false, `本地安装成功：${r.pkgName || fileName}（${r.durationMs || 0} ms）`);
+      toast(`本地安装成功：${r.pkgName || fileName}`);
+      await refreshInstalledPkgs(false);
+    } else {
+      pkgTermAppend("\n[失败] " + (r.error || "未知错误") + "\n", "term-stderr");
+      setPkgRunningUI(false, `本地安装失败：${fileName}`);
+      toast("本地安装失败，请查看终端日志");
+    }
+  } catch (e) {
+    pkgTermAppend("\n[错误] " + String(e) + "\n", "term-stderr");
+    setPkgRunningUI(false, `本地安装出错：${fileName}`);
+    toast("本地安装出错：" + e);
+  }
+}
+
+function bindPackagesEvents() {
+  const openStore = $("#btnOpenPkgStore");
+  if (openStore) openStore.onclick = () => showPkgSubView("store");
+  const backBtn = $("#btnBackToInstalled");
+  if (backBtn) backBtn.onclick = () => showPkgSubView("installed");
+  const refreshBtn = $("#btnRefreshPkgs");
+  if (refreshBtn) refreshBtn.onclick = () => refreshInstalledPkgs(true);
+  const localBtn1 = $("#btnPkgInstallLocal");
+  if (localBtn1) localBtn1.onclick = installLocalPkgFlow;
+  const localBtn2 = $("#btnPkgStoreInstallLocal");
+  if (localBtn2) localBtn2.onclick = installLocalPkgFlow;
+  const filterInp = $("#pkgFilterInput");
+  if (filterInp) filterInp.addEventListener("input", renderInstalledPkgs);
+  const showBuiltin = $("#pkgShowBuiltin");
+  if (showBuiltin) showBuiltin.addEventListener("change", renderInstalledPkgs);
+
+  const searchBtn = $("#btnPkgStoreSearch");
+  if (searchBtn) searchBtn.onclick = () => searchPkgStore(1);
+  const queryInp = $("#pkgStoreQuery");
+  if (queryInp) {
+    queryInp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { clearTimeout(state.pkgSearchTimer); searchPkgStore(1); }
+    });
+    queryInp.addEventListener("input", () => {
+      clearTimeout(state.pkgSearchTimer);
+      state.pkgSearchTimer = setTimeout(() => searchPkgStore(1), 450);
+    });
+  }
+  const directBtn = $("#btnPkgDirectInstall");
+  if (directBtn) directBtn.onclick = async () => {
+    const name = await promptModal("按包名直装", "", "例如 ggplot2、openxlsx、data.table");
+    if (name && name.trim()) runInstallPkg(name.trim(), "");
+  };
+  const mirrorHint = $("#btnPkgMirrorHint");
+  if (mirrorHint) mirrorHint.onclick = () => showPage("settings");
+
+  const storeSrc = $("#pkgStoreSearchSrc");
+  if (storeSrc) storeSrc.onchange = async () => {
+    if (state.settings) state.settings.pkgSearchSource = storeSrc.value;
+    const setSrc = $("#pkgSearchSource");
+    if (setSrc) setSrc.value = storeSrc.value;
+    try { await call("SaveSettings", collectSettings()); } catch (_) {}
+    searchPkgStore(1);
+  };
+
+  // settings page mirror preset <-> url sync
+  const mp = $("#cranMirrorPreset");
+  const mu = $("#cranMirrorUrl");
+  if (mp && mu) {
+    mp.onchange = () => {
+      if (mp.value !== "__custom__") mu.value = mp.value;
+    };
+    mu.addEventListener("input", () => syncMirrorPresetSelect(mu.value));
+  }
+
+  // collapsible terminal controls
+  const toggleBtn = $("#btnPkgTermToggle");
+  if (toggleBtn) toggleBtn.onclick = () => {
+    const panel = $("#pkgTerminalPanel");
+    setPkgTermExpanded(panel && panel.classList.contains("collapsed"));
+  };
+  const clearBtn = $("#btnPkgTermClear");
+  if (clearBtn) clearBtn.onclick = pkgTermReset;
+  const cancelBtn = $("#btnPkgCancel");
+  if (cancelBtn) cancelBtn.onclick = async () => {
+    cancelBtn.disabled = true;
+    try { await call("CancelPkgTask"); } catch (_) {}
+    setTimeout(() => { cancelBtn.disabled = false; }, 600);
+  };
 }
 
 window.addEventListener("DOMContentLoaded", init);

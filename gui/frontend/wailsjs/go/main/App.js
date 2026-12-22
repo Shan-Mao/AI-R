@@ -14,12 +14,20 @@ export function BuildPrompt(arg1) {
   return window['go']['main']['App']['BuildPrompt'](arg1);
 }
 
+export function CancelPkgTask() {
+  return window['go']['main']['App']['CancelPkgTask']();
+}
+
 export function CancelUpdateDownload() {
   return window['go']['main']['App']['CancelUpdateDownload']();
 }
 
 export function CheckUpdate() {
   return window['go']['main']['App']['CheckUpdate']();
+}
+
+export function ChooseLocalPkgFile() {
+  return window['go']['main']['App']['ChooseLocalPkgFile']();
 }
 
 export function ChooseRoot() {
@@ -70,6 +78,10 @@ export function GetAgentPrompt() {
   return window['go']['main']['App']['GetAgentPrompt']();
 }
 
+export function GetPkgOptions() {
+  return window['go']['main']['App']['GetPkgOptions']();
+}
+
 export function GetSettings() {
   return window['go']['main']['App']['GetSettings']();
 }
@@ -86,6 +98,14 @@ export function ImportFile(arg1) {
   return window['go']['main']['App']['ImportFile'](arg1);
 }
 
+export function InstallLocalPackage(arg1) {
+  return window['go']['main']['App']['InstallLocalPackage'](arg1);
+}
+
+export function InstallPackage(arg1, arg2) {
+  return window['go']['main']['App']['InstallPackage'](arg1, arg2);
+}
+
 export function InstallPython() {
   return window['go']['main']['App']['InstallPython']();
 }
@@ -96,6 +116,10 @@ export function InstallR() {
 
 export function ListDir(arg1) {
   return window['go']['main']['App']['ListDir'](arg1);
+}
+
+export function ListInstalledPackages() {
+  return window['go']['main']['App']['ListInstalledPackages']();
 }
 
 export function ListTasks() {
@@ -158,6 +182,10 @@ export function SaveSettings(arg1) {
   return window['go']['main']['App']['SaveSettings'](arg1);
 }
 
+export function SearchPackages(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['SearchPackages'](arg1, arg2, arg3, arg4, arg5);
+}
+
 export function SetupVenv() {
   return window['go']['main']['App']['SetupVenv']();
 }
@@ -172,4 +200,8 @@ export function StartMCP() {
 
 export function StopMCP() {
   return window['go']['main']['App']['StopMCP']();
+}
+
+export function UninstallPackage(arg1, arg2) {
+  return window['go']['main']['App']['UninstallPackage'](arg1, arg2);
 }

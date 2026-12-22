@@ -20,7 +20,7 @@ import (
 // Version is the current GUI version. It can be overridden at build time:
 //
 //	-ldflags "-X air-gui/internal/updater.Version=v1.2.3"
-var Version = "0.1.0"
+var Version = "0.1.1"
 
 // Defaults used when settings leave owner/repo empty.
 const (

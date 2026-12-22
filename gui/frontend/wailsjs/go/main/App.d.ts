@@ -6,6 +6,7 @@ import {pythonenv} from '../models';
 import {renv} from '../models';
 import {settings} from '../models';
 import {main} from '../models';
+import {rpkg} from '../models';
 import {files} from '../models';
 import {mcpservice} from '../models';
 import {runner} from '../models';
@@ -16,9 +17,13 @@ export function ApplyUpdate(arg1:string):Promise<void>;
 
 export function BuildPrompt(arg1:promptgen.Request):Promise<string>;
 
+export function CancelPkgTask():Promise<boolean>;
+
 export function CancelUpdateDownload():Promise<void>;
 
 export function CheckUpdate():Promise<updater.Status>;
+
+export function ChooseLocalPkgFile():Promise<string>;
 
 export function ChooseRoot():Promise<string>;
 
@@ -44,6 +49,8 @@ export function GenerateToken():Promise<string>;
 
 export function GetAgentPrompt():Promise<string>;
 
+export function GetPkgOptions():Promise<Record<string, any>>;
+
 export function GetSettings():Promise<settings.Settings>;
 
 export function GetState():Promise<main.State>;
@@ -52,11 +59,17 @@ export function HideWindowToTray():Promise<void>;
 
 export function ImportFile(arg1:string):Promise<string>;
 
+export function InstallLocalPackage(arg1:string):Promise<rpkg.OpResult>;
+
+export function InstallPackage(arg1:string,arg2:string):Promise<rpkg.OpResult>;
+
 export function InstallPython():Promise<pythonenv.Status>;
 
 export function InstallR():Promise<renv.Status>;
 
 export function ListDir(arg1:string):Promise<Array<files.Entry>>;
+
+export function ListInstalledPackages():Promise<Array<rpkg.InstalledPkg>>;
 
 export function ListTasks():Promise<Array<files.Task>>;
 
@@ -88,6 +101,8 @@ export function RunScript(arg1:string,arg2:number):Promise<runner.Result>;
 
 export function SaveSettings(arg1:settings.Settings):Promise<settings.Settings>;
 
+export function SearchPackages(arg1:string,arg2:string,arg3:string,arg4:number,arg5:number):Promise<rpkg.SearchResult>;
+
 export function SetupVenv():Promise<pythonenv.Status>;
 
 export function ShowWindow():Promise<void>;
@@ -95,3 +110,5 @@ export function ShowWindow():Promise<void>;
 export function StartMCP():Promise<mcpservice.Status>;
 
 export function StopMCP():Promise<mcpservice.Status>;
+
+export function UninstallPackage(arg1:string,arg2:string):Promise<rpkg.OpResult>;

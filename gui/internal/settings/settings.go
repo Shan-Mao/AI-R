@@ -8,11 +8,14 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const (
-	SettingsDirName  = ".ai-r"
-	SettingsFileName = "gui-settings.json"
+	SettingsDirName        = ".ai-r"
+	SettingsFileName       = "gui-settings.json"
+	DefaultCRANMirror      = "https://mirrors.tuna.tsinghua.edu.cn/CRAN/"
+	DefaultPkgSearchSource = "auto"
 )
 
 // ThemeColors is a full editable palette for one appearance mode (light or dark).
@@ -53,18 +56,22 @@ type Settings struct {
 	MCPTransport string      `json:"mcpTransport"` // stdio | streamable-http
 	MCPPort      int         `json:"mcpPort"`
 	MCPToken     string      `json:"mcpToken"`
-	UpdateOwner  string      `json:"updateOwner"` // GitHub repo owner (reserved)
-	UpdateRepo   string      `json:"updateRepo"`  // GitHub repo name (reserved)
+	UpdateOwner     string      `json:"updateOwner"`     // GitHub repo owner (reserved)
+	UpdateRepo      string      `json:"updateRepo"`      // GitHub repo name (reserved)
+	CRANMirror      string      `json:"cranMirror"`      // CRAN 下载镜像源（默认清华）
+	PkgSearchSource string      `json:"pkgSearchSource"` // auto | r-universe | cran-cn | cran-global
 }
 
 // Defaults returns fresh settings with sensible defaults.
 func Defaults() Settings {
 	return Settings{
-		Theme:        "system",
-		ThemePreset:  "classic-r",
-		Accent:       "#276DC3",
-		MCPTransport: "streamable-http",
-		MCPPort:      8765,
+		Theme:           "system",
+		ThemePreset:     "classic-r",
+		Accent:          "#276DC3",
+		MCPTransport:    "streamable-http",
+		MCPPort:         8765,
+		CRANMirror:      DefaultCRANMirror,
+		PkgSearchSource: DefaultPkgSearchSource,
 	}
 }
 
@@ -126,6 +133,14 @@ func normalize(s *Settings) {
 	}
 	if s.MCPPort <= 0 || s.MCPPort > 65535 {
 		s.MCPPort = 8765
+	}
+	if strings.TrimSpace(s.CRANMirror) == "" {
+		s.CRANMirror = DefaultCRANMirror
+	}
+	switch s.PkgSearchSource {
+	case "auto", "r-universe", "cran-cn", "cran-global", "bioc", "bioc-cn", "ropensci", "tidyverse", "posit-p3m":
+	default:
+		s.PkgSearchSource = DefaultPkgSearchSource
 	}
 }
 

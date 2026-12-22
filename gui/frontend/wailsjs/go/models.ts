@@ -280,6 +280,141 @@ export namespace renv {
 
 }
 
+export namespace rpkg {
+	
+	export class InstalledPkg {
+	    name: string;
+	    version: string;
+	    title: string;
+	    priority: string;
+	    isBuiltin: boolean;
+	    libPath: string;
+	    built: string;
+	    rVersion: string;
+	    rCompat: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new InstalledPkg(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.version = source["version"];
+	        this.title = source["title"];
+	        this.priority = source["priority"];
+	        this.isBuiltin = source["isBuiltin"];
+	        this.libPath = source["libPath"];
+	        this.built = source["built"];
+	        this.rVersion = source["rVersion"];
+	        this.rCompat = source["rCompat"];
+	    }
+	}
+	export class OpResult {
+	    ok: boolean;
+	    pkgName: string;
+	    action: string;
+	    cancelled: boolean;
+	    durationMs: number;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new OpResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.pkgName = source["pkgName"];
+	        this.action = source["action"];
+	        this.cancelled = source["cancelled"];
+	        this.durationMs = source["durationMs"];
+	        this.error = source["error"];
+	    }
+	}
+	export class StorePkg {
+	    name: string;
+	    version: string;
+	    title: string;
+	    description: string;
+	    category: string;
+	    rVersion: string;
+	    rCompat: boolean;
+	    fromTaskView?: boolean;
+	    author: string;
+	    license: string;
+	    source: string;
+	    repoUrl: string;
+	    homepage: string;
+	    score: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new StorePkg(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.version = source["version"];
+	        this.title = source["title"];
+	        this.description = source["description"];
+	        this.category = source["category"];
+	        this.rVersion = source["rVersion"];
+	        this.rCompat = source["rCompat"];
+	        this.fromTaskView = source["fromTaskView"];
+	        this.author = source["author"];
+	        this.license = source["license"];
+	        this.source = source["source"];
+	        this.repoUrl = source["repoUrl"];
+	        this.homepage = source["homepage"];
+	        this.score = source["score"];
+	    }
+	}
+	export class SearchResult {
+	    items: StorePkg[];
+	    total: number;
+	    page: number;
+	    pageSize: number;
+	    totalPages: number;
+	    usedSource: string;
+	    fallbackNote: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SearchResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.items = this.convertValues(source["items"], StorePkg);
+	        this.total = source["total"];
+	        this.page = source["page"];
+	        this.pageSize = source["pageSize"];
+	        this.totalPages = source["totalPages"];
+	        this.usedSource = source["usedSource"];
+	        this.fallbackNote = source["fallbackNote"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace runner {
 	
 	export class Result {
@@ -384,6 +519,8 @@ export namespace settings {
 	    mcpToken: string;
 	    updateOwner: string;
 	    updateRepo: string;
+	    cranMirror: string;
+	    pkgSearchSource: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -403,6 +540,8 @@ export namespace settings {
 	        this.mcpToken = source["mcpToken"];
 	        this.updateOwner = source["updateOwner"];
 	        this.updateRepo = source["updateRepo"];
+	        this.cranMirror = source["cranMirror"];
+	        this.pkgSearchSource = source["pkgSearchSource"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

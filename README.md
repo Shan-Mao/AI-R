@@ -4,7 +4,7 @@
 
 把原始数据放进工作区，让任意支持 MCP 的 AI Agent 自动建档、编写 R 脚本、运行分析并生成图表与报告；普通用户使用开箱即用的桌面软件管理任务与预览产出，开发者可直接使用无界面 MCP / CLI 层自由集成。
 
-[核心亮点](#核心亮点) · [界面预览](#界面预览) · [双层架构](#双层架构) · [快速开始](#快速开始) · [完整使用文档](docs/usage.md) · [工作约定](AGENTS.md)
+[核心亮点](#核心亮点) · [界面预览](#界面预览) · [双层架构](#双层架构) · [快速开始](#快速开始) · [更新日志](CHANGELOG.md) · [网页版更新日志](https://shan-mao.github.io/AI-R/changelog.html) · [完整使用文档](docs/usage.md) · [工作约定](AGENTS.md)
 
 ![AI-R 任务文件与图表预览](docs/images/files-light.png)
 
@@ -12,7 +12,8 @@
 
 ## 核心亮点
 
-- **开箱即用的桌面工作区**：像文件浏览器一样管理 `working_place/` 任务目录，实时自动刷新 Agent 生成的新文件，内置图片、表格、Markdown 与 R 脚本预览，并可一键拼装标准化中文 **AI 工作提示词**。
+- **开箱即用的桌面工作区**：像文件浏览器一样管理 `working_place/` 任务目录，支持复选框及 Ctrl/Shift **多选批量操作**，实时自动刷新 Agent 生成的新文件，内置图片、表格、Markdown 与 R 脚本预览，并可一键拼装标准化中文 **AI 工作提示词**。
+- **内置 R 包管理与多平台商店（v0.1.1）**：侧栏直接管理已装包（区分用户包与系统内置包、支持本地 `.zip`/`.tar.gz`/`.tgz` 安装），内置 R-universe、CRAN、Bioconductor、rOpenSci、Tidyverse 与 Posit P3M 共 9 个平台源与 CRAN Task Views 官方分类，支持分离式源管理、分页、本地 R 版本展示与不兼容标红，底部附带可折叠流式终端。
 - **原生 MCP 一键接入**：内置 `streamable-http` 与 `stdio` 双模式 MCP 服务（提供 `list_tasks` 与 `run_r` 工具），打开软件即自动托管并支持一键复制客户端配置与接入提示，兼容 Claude Code、Cursor、VS Code、Codex、Cline、Zed 等客户端。
 - **标准化任务归档（R1–R4）**：一个任务对应一个子文件夹，源文件、R 脚本与全部产出集中存放；脚本强制基于项目根与相对路径，目录可随时迁移、复现与分享。
 - **流式 R 终端与无黑窗体验**：内建实时流式终端查看 `stdout` / `stderr`、退出码与耗时；所有外部进程（`Rscript`、Python、`winget`）均静默后台启动，不弹出终端黑窗；支持最小化到系统托盘后台保留 MCP 服务。
@@ -64,4 +65,5 @@ core\start_mcp.bat --transport streamable-http --port 8765
 ```
 
 > 完整的安装配置、各客户端接入模板、GUI 构建步骤与环境变量说明，请参阅 **[docs/usage.md](docs/usage.md)**。
+> 版本更新内容请参阅 **[CHANGELOG.md](CHANGELOG.md)** 或独立网页版 **[更新日志](https://shan-mao.github.io/AI-R/changelog.html)**。
 > 所有 AI Agent 共享的任务目录与路径约定，请参阅 **[AGENTS.md](AGENTS.md)**（唯一事实来源）。

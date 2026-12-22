@@ -13,6 +13,9 @@ func TestLoadDefaults(t *testing.T) {
 	if s.Theme != "system" || s.ThemePreset != "classic-r" || s.MCPPort != 8765 || s.MCPTransport != "streamable-http" {
 		t.Fatalf("unexpected defaults: %+v", s)
 	}
+	if s.CRANMirror != DefaultCRANMirror || s.PkgSearchSource != DefaultPkgSearchSource {
+		t.Fatalf("unexpected rpkg defaults: mirror=%q search=%q", s.CRANMirror, s.PkgSearchSource)
+	}
 }
 
 func TestSaveLoad(t *testing.T) {
@@ -28,6 +31,8 @@ func TestSaveLoad(t *testing.T) {
 	s.MCPTransport = "streamable-http"
 	s.MCPPort = 9001
 	s.MCPToken = "tok"
+	s.CRANMirror = "https://mirrors.ustc.edu.cn/CRAN/"
+	s.PkgSearchSource = "cran-cn"
 	got, err := Save(root, s)
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +47,9 @@ func TestSaveLoad(t *testing.T) {
 	if loaded.Theme != "dark" || loaded.Accent != "#123456" || loaded.MCPToken != "tok" || loaded.MCPTransport != "streamable-http" {
 		t.Fatalf("unexpected loaded: %+v", loaded)
 	}
+	if loaded.CRANMirror != "https://mirrors.ustc.edu.cn/CRAN/" || loaded.PkgSearchSource != "cran-cn" {
+		t.Fatalf("rpkg settings not persisted: %+v", loaded)
+	}
 	if loaded.ThemePreset != "custom" || loaded.CustomTheme.Dark.Primary != "#6699CC" || loaded.CustomTheme.Light.Bg != "#FFFFFF" {
 		t.Fatalf("custom theme not persisted: %+v", loaded.CustomTheme)
 	}
@@ -54,9 +62,14 @@ func TestNormalizeInvalid(t *testing.T) {
 	s.ThemePreset = "bogus"
 	s.MCPTransport = "bogus"
 	s.MCPPort = -5
+	s.CRANMirror = "   "
+	s.PkgSearchSource = "bogus"
 	got, _ := Save(root, s)
 	if got.Theme != "system" || got.ThemePreset != "classic-r" || got.MCPTransport != "streamable-http" || got.MCPPort != 8765 {
 		t.Fatalf("normalize failed: %+v", got)
+	}
+	if got.CRANMirror != DefaultCRANMirror || got.PkgSearchSource != DefaultPkgSearchSource {
+		t.Fatalf("rpkg normalize failed: mirror=%q search=%q", got.CRANMirror, got.PkgSearchSource)
 	}
 }
 

@@ -20,6 +20,7 @@ import (
 	"air-gui/internal/promptgen"
 	"air-gui/internal/pythonenv"
 	"air-gui/internal/renv"
+	"air-gui/internal/rpkg"
 	"air-gui/internal/runner"
 	"air-gui/internal/settings"
 	"air-gui/internal/tray"
@@ -35,6 +36,7 @@ type App struct {
 	root     string
 	cfg      settings.Settings
 	mcp      *mcpservice.Service
+	pkgMgr   *rpkg.Manager
 	tr       *tray.Tray
 	quitting atomic.Bool
 	dlMu     sync.Mutex
@@ -42,7 +44,10 @@ type App struct {
 }
 
 func NewApp() *App {
-	return &App{mcp: mcpservice.New()}
+	return &App{
+		mcp:    mcpservice.New(),
+		pkgMgr: rpkg.NewManager(),
+	}
 }
 
 // startup is called by Wails when the window is ready.
@@ -76,6 +81,14 @@ func (a *App) startup(ctx context.Context) {
 				wailsruntime.EventsEmit(a.ctx, "mcp:autostart-failed", err.Error())
 			}
 		}
+	}()
+	// Warm the compressed CRAN mirror disk cache gently after startup animation finishes
+	// (no-op when a fresh 24h cache already exists on disk).
+	go func() {
+		time.Sleep(4 * time.Second)
+		bgCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		rpkg.WarmMirrorCache(bgCtx, a.cfg.CRANMirror)
 	}()
 }
 
@@ -146,6 +159,7 @@ func (a *App) initRoot() {
 		a.cfg.ProjectRoot = root
 		_, _ = settings.Save(root, a.cfg)
 	}
+	rpkg.SetCacheDir(filepath.Join(a.root, settings.SettingsDirName, "cache"))
 }
 
 // ---------------------------------------------------------------------------
@@ -170,8 +184,6 @@ func (a *App) GetState() State {
 		RootValid: pythonenv.ValidRoot(a.root),
 		Version:   updater.Version,
 		Settings:  a.cfg,
-		Python:    pythonenv.Detect(a.root, a.cfg.PythonPath),
-		R:         renv.Detect(a.cfg.RscriptPath),
 	}
 	_, err := os.Stat(filepath.Join(a.root, "core", "mcp_server.py"))
 	st.HasCore = err == nil
@@ -192,6 +204,7 @@ func (a *App) ChooseRoot() (string, error) {
 	a.root = dir
 	a.cfg.ProjectRoot = dir
 	_, _ = settings.Save(dir, a.cfg)
+	rpkg.SetCacheDir(filepath.Join(dir, settings.SettingsDirName, "cache"))
 	return dir, nil
 }
 
@@ -208,6 +221,9 @@ func (a *App) SaveSettings(s settings.Settings) (settings.Settings, error) {
 	// keep existing token if left blank
 	if strings.TrimSpace(s.MCPToken) == "" && a.cfg.MCPToken != "" {
 		s.MCPToken = a.cfg.MCPToken
+	}
+	if strings.TrimSpace(s.RscriptPath) != strings.TrimSpace(a.cfg.RscriptPath) {
+		rpkg.ClearLocalRVersionCache()
 	}
 	saved, err := settings.Save(a.root, s)
 	if err != nil {
@@ -304,6 +320,7 @@ func (a *App) RunScript(scriptRel string, timeout int) runner.Result {
 
 // DetectR returns the resolved Rscript path or an error message.
 func (a *App) DetectR() renv.Status {
+	rpkg.ClearLocalRVersionCache()
 	return renv.Detect(a.cfg.RscriptPath)
 }
 
@@ -325,6 +342,82 @@ func (a *App) OpenRDownload() {
 	if a.ctx != nil {
 		wailsruntime.BrowserOpenURL(a.ctx, renv.DownloadURL)
 	}
+}
+
+// ---------------------------------------------------------------------------
+// R package manager & store
+// ---------------------------------------------------------------------------
+
+// GetPkgOptions returns built-in CRAN mirrors, search sources, categories, and cached local R version.
+func (a *App) GetPkgOptions() map[string]any {
+	return map[string]any{
+		"mirrors":       rpkg.MirrorPresets(),
+		"searchSources": rpkg.SearchSources(),
+		"categories":    rpkg.Categories(),
+		"localRVersion": rpkg.CachedLocalRVersion(a.cfg.RscriptPath),
+	}
+}
+
+// ListInstalledPackages queries installed R packages via pure Base R.
+func (a *App) ListInstalledPackages() ([]rpkg.InstalledPkg, error) {
+	return rpkg.ListInstalled(a.cfg.RscriptPath)
+}
+
+// SearchPackages searches packages via the configured multi-platform strategy with pagination.
+func (a *App) SearchPackages(query, category, searchSource string, page, pageSize int) (rpkg.SearchResult, error) {
+	src := strings.TrimSpace(searchSource)
+	if src == "" {
+		src = a.cfg.PkgSearchSource
+	}
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	localRVer := rpkg.DetectLocalRVersion(a.cfg.RscriptPath)
+	return rpkg.Search(ctx, query, category, src, a.cfg.CRANMirror, localRVer, page, pageSize)
+}
+
+// InstallPackage installs an R package and streams live log lines via "rpkg:log".
+func (a *App) InstallPackage(pkgName, repoURL string) rpkg.OpResult {
+	return a.pkgMgr.Install(a.cfg.RscriptPath, pkgName, a.cfg.CRANMirror, repoURL, func(stream, text string) {
+		if a.ctx != nil {
+			wailsruntime.EventsEmit(a.ctx, "rpkg:log", map[string]string{"stream": stream, "text": text})
+		}
+	})
+}
+
+// UninstallPackage removes a user-installed R package and streams logs via "rpkg:log".
+func (a *App) UninstallPackage(pkgName, libPath string) rpkg.OpResult {
+	return a.pkgMgr.Uninstall(a.cfg.RscriptPath, pkgName, libPath, func(stream, text string) {
+		if a.ctx != nil {
+			wailsruntime.EventsEmit(a.ctx, "rpkg:log", map[string]string{"stream": stream, "text": text})
+		}
+	})
+}
+
+// CancelPkgTask aborts the currently running install/uninstall task, if any.
+func (a *App) CancelPkgTask() bool {
+	return a.pkgMgr.Cancel()
+}
+
+// ChooseLocalPkgFile opens a native file dialog to pick a local R package archive.
+func (a *App) ChooseLocalPkgFile() (string, error) {
+	return wailsruntime.OpenFileDialog(a.ctx, wailsruntime.OpenDialogOptions{
+		Title: "选择本地 R 包文件",
+		Filters: []wailsruntime.FileFilter{
+			{DisplayName: "R 包文件 (*.zip;*.tar.gz;*.tgz)", Pattern: "*.zip;*.tar.gz;*.tgz"},
+			{DisplayName: "所有文件 (*.*)", Pattern: "*.*"},
+		},
+	})
+}
+
+// InstallLocalPackage installs a local R package archive and streams logs via "rpkg:log".
+func (a *App) InstallLocalPackage(filePath string) rpkg.OpResult {
+	return a.pkgMgr.InstallLocal(a.cfg.RscriptPath, filePath, a.cfg.CRANMirror, func(stream, text string) {
+		if a.ctx != nil {
+			wailsruntime.EventsEmit(a.ctx, "rpkg:log", map[string]string{"stream": stream, "text": text})
+		}
+	})
 }
 
 // ---------------------------------------------------------------------------
