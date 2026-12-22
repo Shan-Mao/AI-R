@@ -40,3 +40,8 @@ working_place/
 
 # Generated NSIS installer working files (recreated by wails build -nsis)
 gui/build/windows/installer/
+
+# Local promotional media (not published to Git)
+docs/ai-r-*.png
+docs/ai-r-*.gif
+docs/ai-r-*.mp4
