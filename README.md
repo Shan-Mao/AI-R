@@ -4,7 +4,7 @@
 
 把原始数据放进工作区，让任意支持 MCP 的 AI Agent 自动建档、编写 R 脚本、运行分析并生成图表与报告；普通用户使用开箱即用的桌面软件管理任务与预览产出，开发者可直接使用无界面 MCP / CLI 层自由集成。
 
-[核心亮点](#核心亮点) · [界面预览](#界面预览) · [双层架构](#双层架构) · [快速开始](#快速开始) · [更新日志](CHANGELOG.md) · [网页版更新日志](https://shan-mao.github.io/AI-R/changelog.html) · [完整使用文档](docs/usage.md) · [工作约定](AGENTS.md)
+[核心亮点](#核心亮点) · [界面预览](#界面预览) · [双层架构](#双层架构) · [快速开始](#快速开始) · [更新日志](CHANGELOG.md) · [网页版更新日志](https://ai-r.shanmao.icu/changelog.html) · [完整使用文档](docs/usage.md) · [工作约定](AGENTS.md)
 
 ![AI-R 任务文件与图表预览](docs/images/files-light.png)
 
@@ -65,5 +65,5 @@ core\start_mcp.bat --transport streamable-http --port 8765
 ```
 
 > 完整的安装配置、各客户端接入模板、GUI 构建步骤与环境变量说明，请参阅 **[docs/usage.md](docs/usage.md)**。
-> 版本更新内容请参阅 **[CHANGELOG.md](CHANGELOG.md)** 或独立网页版 **[更新日志](https://shan-mao.github.io/AI-R/changelog.html)**。
+> 版本更新内容请参阅 **[CHANGELOG.md](CHANGELOG.md)** 或独立网页版 **[更新日志](https://ai-r.shanmao.icu/changelog.html)**。
 > 所有 AI Agent 共享的任务目录与路径约定，请参阅 **[AGENTS.md](AGENTS.md)**（唯一事实来源）。

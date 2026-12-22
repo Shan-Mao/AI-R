@@ -1,6 +1,6 @@
 # 更新日志（Changelog）
 
-本文件记录 **AI-R** 的所有重要版本更新。独立网页版请访问 [docs/changelog.html](docs/changelog.html)（或在线版 [更新日志网页](https://shan-mao.github.io/AI-R/changelog.html)）。
+本文件记录 **AI-R** 的所有重要版本更新。独立网页版请访问 [docs/changelog.html](docs/changelog.html)（或在线版 [更新日志网页](https://ai-r.shanmao.icu/changelog.html)）。
 
 ---
 
